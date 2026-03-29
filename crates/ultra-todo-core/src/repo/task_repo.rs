@@ -1,0 +1,378 @@
+use std::collections::HashMap;
+
+use rusqlite::{params, Connection};
+
+use crate::error::{AppError, Result};
+use crate::models::group::TaskGroup;
+use crate::models::task::{Task, TaskFilter};
+
+pub struct TaskRow {
+    pub id: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub parent_id: Option<String>,
+    pub group_id: Option<String>,
+    pub status: String,
+    pub priority: String,
+    pub tags: Option<String>,
+    pub notes: Option<String>,
+    pub external_url: Option<String>,
+    pub custom_fields: Option<String>,
+    pub due_at: Option<String>,
+    pub completed_at: Option<String>,
+    pub postpone_count: i32,
+    pub total_postpone_minutes: i64,
+    pub sort_order: i32,
+    pub created_at: String,
+    pub updated_at: String,
+    // Joined group fields
+    pub group_name: Option<String>,
+    pub group_color: Option<String>,
+    pub group_icon: Option<String>,
+    pub group_sort_order: Option<i32>,
+    pub group_created_at: Option<String>,
+    pub group_updated_at: Option<String>,
+}
+
+impl TaskRow {
+    pub fn into_task(self, now: &str) -> Task {
+        let tags: Option<Vec<String>> = self
+            .tags
+            .as_deref()
+            .and_then(|t| serde_json::from_str(t).ok());
+
+        let custom_fields: Option<HashMap<String, serde_json::Value>> = self
+            .custom_fields
+            .as_deref()
+            .and_then(|c| serde_json::from_str(c).ok());
+
+        let is_overdue = self.status == "pending"
+            && self
+                .due_at
+                .as_deref()
+                .map(|d| d < now)
+                .unwrap_or(false);
+
+        let group = self.group_id.as_ref().map(|gid| TaskGroup {
+            id: gid.clone(),
+            name: self.group_name.unwrap_or_default(),
+            color: self.group_color.unwrap_or_default(),
+            icon: self.group_icon,
+            sort_order: self.group_sort_order.unwrap_or(0),
+            created_at: self.group_created_at.unwrap_or_default(),
+            updated_at: self.group_updated_at.unwrap_or_default(),
+        });
+
+        Task {
+            id: self.id,
+            title: self.title,
+            description: self.description,
+            parent_id: self.parent_id,
+            group,
+            status: self.status,
+            priority: self.priority,
+            tags,
+            notes: self.notes,
+            external_url: self.external_url,
+            custom_fields,
+            due_at: self.due_at,
+            completed_at: self.completed_at,
+            postpone_count: self.postpone_count,
+            total_postpone_minutes: self.total_postpone_minutes,
+            is_overdue,
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+        }
+    }
+}
+
+const SELECT_TASK_WITH_GROUP: &str = "SELECT
+    t.id, t.title, t.description, t.parent_id, t.group_id,
+    t.status, t.priority, t.tags, t.notes, t.external_url,
+    t.custom_fields, t.due_at, t.completed_at,
+    t.postpone_count, t.total_postpone_minutes, t.sort_order,
+    t.created_at, t.updated_at,
+    g.name, g.color, g.icon, g.sort_order, g.created_at, g.updated_at
+FROM tasks t
+LEFT JOIN task_groups g ON t.group_id = g.id";
+
+fn row_to_task_row(row: &rusqlite::Row) -> rusqlite::Result<TaskRow> {
+    Ok(TaskRow {
+        id: row.get(0)?,
+        title: row.get(1)?,
+        description: row.get(2)?,
+        parent_id: row.get(3)?,
+        group_id: row.get(4)?,
+        status: row.get(5)?,
+        priority: row.get(6)?,
+        tags: row.get(7)?,
+        notes: row.get(8)?,
+        external_url: row.get(9)?,
+        custom_fields: row.get(10)?,
+        due_at: row.get(11)?,
+        completed_at: row.get(12)?,
+        postpone_count: row.get(13)?,
+        total_postpone_minutes: row.get(14)?,
+        sort_order: row.get(15)?,
+        created_at: row.get(16)?,
+        updated_at: row.get(17)?,
+        group_name: row.get(18)?,
+        group_color: row.get(19)?,
+        group_icon: row.get(20)?,
+        group_sort_order: row.get(21)?,
+        group_created_at: row.get(22)?,
+        group_updated_at: row.get(23)?,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn insert(
+    conn: &Connection,
+    id: &str,
+    title: &str,
+    description: Option<&str>,
+    parent_id: Option<&str>,
+    group_id: Option<&str>,
+    priority: &str,
+    tags: Option<&str>,
+    notes: Option<&str>,
+    external_url: Option<&str>,
+    custom_fields: Option<&str>,
+    due_at: Option<&str>,
+) -> Result<()> {
+    let now = chrono::Utc::now().to_rfc3339();
+    conn.execute(
+        "INSERT INTO tasks (id, title, description, parent_id, group_id, status, priority,
+            tags, notes, external_url, custom_fields, due_at, postpone_count,
+            total_postpone_minutes, sort_order, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6, ?7, ?8, ?9, ?10, ?11, 0, 0, 0, ?12, ?13)",
+        params![
+            id,
+            title,
+            description,
+            parent_id,
+            group_id,
+            priority,
+            tags,
+            notes,
+            external_url,
+            custom_fields,
+            due_at,
+            &now,
+            &now,
+        ],
+    )?;
+    Ok(())
+}
+
+pub fn get_by_id(conn: &Connection, id: &str, now: &str) -> Result<Task> {
+    let sql = format!("{SELECT_TASK_WITH_GROUP} WHERE t.id = ?1");
+    conn.query_row(&sql, [id], row_to_task_row)
+        .map(|r| r.into_task(now))
+        .map_err(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => {
+                AppError::NotFound(format!("Task '{id}' not found"))
+            }
+            other => AppError::Database(other),
+        })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn update_fields(
+    conn: &Connection,
+    id: &str,
+    title: Option<&str>,
+    description: Option<&str>,
+    group_id: Option<&str>,
+    priority: Option<&str>,
+    tags: Option<&str>,
+    notes: Option<&str>,
+    external_url: Option<&str>,
+    custom_fields: Option<&str>,
+    due_at: Option<&str>,
+    set_group: bool,
+    set_due: bool,
+) -> Result<()> {
+    let now = chrono::Utc::now().to_rfc3339();
+    let mut sets = vec!["updated_at = ?1".to_string()];
+    let mut param_idx = 2u32;
+    let mut param_values: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(now)];
+
+    macro_rules! maybe_set {
+        ($field:expr, $col:expr, $val:expr) => {
+            if let Some(v) = $val {
+                sets.push(format!("{} = ?{}", $col, param_idx));
+                param_values.push(Box::new(v.to_string()));
+                param_idx += 1;
+                let _ = $field;
+            }
+        };
+    }
+
+    maybe_set!(title, "title", title);
+    maybe_set!(description, "description", description);
+    maybe_set!(priority, "priority", priority);
+    maybe_set!(tags, "tags", tags);
+    maybe_set!(notes, "notes", notes);
+    maybe_set!(external_url, "external_url", external_url);
+    maybe_set!(custom_fields, "custom_fields", custom_fields);
+
+    if set_group {
+        sets.push(format!("group_id = ?{param_idx}"));
+        param_values.push(match group_id {
+            Some(g) => Box::new(g.to_string()),
+            None => Box::new(None::<String>),
+        });
+        param_idx += 1;
+    }
+
+    if set_due {
+        sets.push(format!("due_at = ?{param_idx}"));
+        param_values.push(match due_at {
+            Some(d) => Box::new(d.to_string()),
+            None => Box::new(None::<String>),
+        });
+        param_idx += 1;
+    }
+
+    let _ = param_idx;
+
+    // Always need the id at the end
+    let sql = format!(
+        "UPDATE tasks SET {} WHERE id = ?{}",
+        sets.join(", "),
+        param_values.len() + 1
+    );
+    param_values.push(Box::new(id.to_string()));
+
+    let params_refs: Vec<&dyn rusqlite::types::ToSql> = param_values.iter().map(|b| b.as_ref()).collect();
+    let changed = conn.execute(&sql, params_refs.as_slice())?;
+    if changed == 0 {
+        return Err(AppError::NotFound(format!("Task '{id}' not found")));
+    }
+    Ok(())
+}
+
+pub fn delete(conn: &Connection, id: &str) -> Result<(String, String)> {
+    let (title, _status): (String, String) = conn
+        .query_row(
+            "SELECT title, status FROM tasks WHERE id = ?1",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => {
+                AppError::NotFound(format!("Task '{id}' not found"))
+            }
+            other => AppError::Database(other),
+        })?;
+    conn.execute("DELETE FROM tasks WHERE id = ?1", [id])?;
+    Ok((id.to_string(), title))
+}
+
+pub fn list(conn: &Connection, filter: &TaskFilter, now: &str) -> Result<Vec<Task>> {
+    let mut conditions = Vec::new();
+    let mut param_values: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
+    let mut param_idx = 1u32;
+
+    if !filter.include_all {
+        if let Some(ref status) = filter.status {
+            conditions.push(format!("t.status = ?{param_idx}"));
+            param_values.push(Box::new(status.clone()));
+            param_idx += 1;
+        } else {
+            conditions.push("t.status = 'pending'".to_string());
+        }
+    } else if let Some(ref status) = filter.status {
+        conditions.push(format!("t.status = ?{param_idx}"));
+        param_values.push(Box::new(status.clone()));
+        param_idx += 1;
+    }
+
+    if let Some(ref group) = filter.group {
+        conditions.push(format!("g.name = ?{param_idx}"));
+        param_values.push(Box::new(group.clone()));
+        param_idx += 1;
+    }
+
+    if let Some(ref tag) = filter.tag {
+        conditions.push(format!(
+            "EXISTS (SELECT 1 FROM json_each(t.tags) WHERE json_each.value = ?{param_idx})"
+        ));
+        param_values.push(Box::new(tag.clone()));
+        param_idx += 1;
+    }
+
+    if let Some(ref priority) = filter.priority {
+        conditions.push(format!("t.priority = ?{param_idx}"));
+        param_values.push(Box::new(priority.clone()));
+        param_idx += 1;
+    }
+
+    if let Some(ref due_before) = filter.due_before {
+        conditions.push(format!("t.due_at <= ?{param_idx}"));
+        param_values.push(Box::new(due_before.clone()));
+        param_idx += 1;
+    }
+
+    if let Some(ref due_after) = filter.due_after {
+        conditions.push(format!("t.due_at >= ?{param_idx}"));
+        param_values.push(Box::new(due_after.clone()));
+        param_idx += 1;
+    }
+
+    if filter.overdue_only {
+        conditions.push(format!(
+            "(t.status = 'pending' AND t.due_at IS NOT NULL AND t.due_at < ?{param_idx})"
+        ));
+        param_values.push(Box::new(now.to_string()));
+        param_idx += 1;
+    }
+
+    let _ = param_idx;
+
+    let where_clause = if conditions.is_empty() {
+        String::new()
+    } else {
+        format!(" WHERE {}", conditions.join(" AND "))
+    };
+
+    let order_clause = build_order_clause(filter.sort_by.as_deref(), now);
+
+    let sql = format!("{SELECT_TASK_WITH_GROUP}{where_clause} ORDER BY {order_clause}");
+
+    let params_refs: Vec<&dyn rusqlite::types::ToSql> =
+        param_values.iter().map(|b| b.as_ref()).collect();
+    let mut stmt = conn.prepare(&sql)?;
+    let tasks = stmt
+        .query_map(params_refs.as_slice(), row_to_task_row)?
+        .collect::<std::result::Result<Vec<_>, _>>()?
+        .into_iter()
+        .map(|r| r.into_task(now))
+        .collect();
+
+    Ok(tasks)
+}
+
+fn build_order_clause(sort_by: Option<&str>, _now: &str) -> String {
+    // Overdue tasks always sort first (pending with due_at in the past)
+    let overdue_prefix =
+        "CASE WHEN t.status = 'pending' AND t.due_at IS NOT NULL AND t.due_at < datetime('now') THEN 0 ELSE 1 END";
+
+    let secondary = match sort_by {
+        Some("priority") => {
+            "CASE t.priority
+                WHEN 'urgent' THEN 0
+                WHEN 'high'   THEN 1
+                WHEN 'medium' THEN 2
+                WHEN 'low'    THEN 3
+                ELSE 4
+             END"
+        }
+        Some("created") => "t.created_at",
+        Some("group") => "g.name",
+        _ => "t.due_at IS NULL, t.due_at",
+    };
+
+    format!("{overdue_prefix}, {secondary}")
+}

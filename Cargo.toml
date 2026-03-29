@@ -1,0 +1,3 @@
+[workspace]
+members = ["crates/ultra-todo-core", "crates/ultra-todo-cli"]
+resolver = "2"

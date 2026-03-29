@@ -1,0 +1,81 @@
+mod commands;
+mod output;
+
+use std::path::PathBuf;
+use std::process;
+
+use clap::{Parser, Subcommand};
+
+use commands::{config, group, list, task};
+
+#[derive(Parser)]
+#[command(name = "utd", about = "Ultra Todo — Personal Life Tracker")]
+struct Cli {
+    /// Path to the database file
+    #[arg(long = "db", global = true, env = "ULTRA_TODO_DB")]
+    db_path: Option<PathBuf>,
+
+    /// Output in JSON format
+    #[arg(long, global = true)]
+    json: bool,
+
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Subcommand)]
+enum Commands {
+    /// Create a new task
+    Add(task::AddArgs),
+    /// Show task details
+    Show(task::ShowArgs),
+    /// Edit a task
+    Edit(task::EditArgs),
+    /// Permanently delete a task (not undoable)
+    Delete(task::DeleteArgs),
+    /// List tasks
+    List(list::ListArgs),
+    /// Manage task groups
+    Group {
+        #[command(subcommand)]
+        command: group::GroupCommand,
+    },
+    /// Manage settings
+    Config {
+        #[command(subcommand)]
+        command: config::ConfigCommand,
+    },
+}
+
+fn default_db_path() -> PathBuf {
+    let data_dir = dirs::data_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("ultra-todo");
+    data_dir.join("ultra-todo.db")
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let cli = Cli::parse();
+    let db_path = cli.db_path.unwrap_or_else(default_db_path);
+    let app = ultra_todo_core::App::new(&db_path)?;
+    let json = cli.json;
+
+    match cli.command {
+        Commands::Add(args) => task::cmd_add(&app, args, json)?,
+        Commands::Show(args) => task::cmd_show(&app, args, json)?,
+        Commands::Edit(args) => task::cmd_edit(&app, args, json)?,
+        Commands::Delete(args) => task::cmd_delete(&app, args, json)?,
+        Commands::List(args) => list::cmd_list(&app, args, json)?,
+        Commands::Group { command } => group::cmd_group(&app, command, json)?,
+        Commands::Config { command } => config::cmd_config(&app, command, json)?,
+    }
+
+    Ok(())
+}
+
+fn main() {
+    if let Err(e) = run() {
+        eprintln!("Error: {e}");
+        process::exit(1);
+    }
+}
