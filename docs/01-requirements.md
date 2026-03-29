@@ -11,7 +11,7 @@ It is **not** a document manager, financial tracker, or collaboration tool. Exte
 The project follows a **three-phase adapter strategy** over a shared core library:
 
 - **Phase A (CLI)**: A complete command-line application. All business logic lives in a shared Rust core library (`ultra-todo-core`), with a CLI binary (`ultra-todo-cli`) as the first adapter. All acceptance testing is automated via CLI commands.
-- **Phase B (TUI)**: A terminal user interface built with `ratatui` + `crossterm`. Provides a persistent, keyboard-driven daily-use interface with calendar views. Serves dual purpose: (1) terminal-native product for daily use, (2) functional wireframe validating information architecture, view design, and keyboard shortcuts for the GUI phase.
+- **Phase B (TUI)**: A terminal user interface built with `ratatui` + `crossterm`. Primarily an **exploratory and design-validation exercise**: serves as a functional wireframe that validates information architecture, view layouts, and keyboard shortcuts before committing to the GUI. Provides a usable keyboard-driven interface with calendar views, though it is expected to be superseded by the GUI in Phase C.
 - **Phase C (GUI)**: A desktop GUI application built with Tauri + React, consuming the same core library. Adds mouse interaction, system tray, macOS notifications, and drag-and-drop. Inherits keyboard shortcuts and view design from Phase B.
 
 This document covers the full product vision. Features are tagged with their phase:
@@ -541,16 +541,16 @@ utd config list
 
 ## 11. Data Management (A)
 
-### 10.1 Storage
+### 11.1 Storage
 - Local SQLite database
 - Single file, portable
 - Default location: `~/.local/share/ultra-todo/ultra-todo.db` (XDG compliant)
 
-### 10.2 Export
+### 11.2 Export
 - **JSON**: `utd export json` — full data export for backup and migration. This is the **user-required** export format (user asked for "standard format" backup).
 - **iCal (.ics)**: `utd export ical` — tasks mapped to VTODO entries for calendar import. This is a **Spec Agent recommendation** accepted by the user as a nice-to-have; lower priority than JSON.
 
-### 10.3 Backup
+### 11.3 Backup
 - SQLite file can be directly copied for backup
 - `utd export json` produces a complete snapshot at any time
 

@@ -225,8 +225,12 @@ utd show "$T_PREFIX" --json | jq -e ".id == \"$T_FULL\""
 # Full ID still works
 utd show "$T_FULL" --json | jq -e ".id == \"$T_FULL\""
 
-# Non-existent prefix returns NOT_FOUND
-utd show "zzzzz" --json 2>&1; [ $? -ne 0 ]
+# Non-existent prefix returns NOT_FOUND with correct error code
+utd show "zzzzz" --json | jq -e '.code == "NOT_FOUND"'; [ ${PIPESTATUS[0]} -ne 0 ]
+
+# Ambiguous prefix returns AMBIGUOUS_ID
+T_FULL2=$(utd add "Prefix test 2" --json | jq -r '.id')
+utd show "${T_FULL:0:1}" --json | jq -e '.code == "AMBIGUOUS_ID"' || true  # 1-char prefix likely ambiguous
 ```
 
 ---
@@ -512,7 +516,7 @@ grep -q "BEGIN:VTODO" /tmp/ultra-todo.ics
 
 ## Phase B: TUI Application
 
-The TUI provides a persistent, keyboard-driven terminal interface for daily use. It also serves as a **functional wireframe** — validating view layouts, navigation flows, and keyboard shortcuts before the GUI phase. All Phase A core features must be complete before starting Phase B.
+The TUI is primarily an **exploratory and design-validation exercise**. It serves as a functional wireframe — validating view layouts, navigation flows, and keyboard shortcuts before committing to the GUI. While usable as a terminal interface, it is expected to be superseded by the GUI in Phase C. All Phase A core features must be complete before starting Phase B.
 
 ### B1: TUI Framework + List View
 

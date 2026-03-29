@@ -50,7 +50,7 @@ Steps 3-4 are critical: they contain transient state (in-progress work, blockers
 
 ## Key Design Decisions
 
-1. **Three-phase adapter strategy**: CLI (Phase A) → TUI (Phase B) → GUI (Phase C). Each phase is a thin adapter over the same core library. TUI serves as both a terminal-native daily-use interface and a functional wireframe validating information architecture, keyboard shortcuts, and view design for the GUI phase.
+1. **Three-phase adapter strategy**: CLI (Phase A) → TUI (Phase B, exploratory) → GUI (Phase C). Each phase is a thin adapter over the same core library. TUI is primarily a design-validation exercise — a functional wireframe that validates view layouts, keyboard shortcuts, and information architecture before committing to the GUI. It is expected to be superseded once the GUI ships.
 2. **Recurrence model**: Extensible JSON pattern format — simple intervals (every N days/weeks/months/years), weekly on specific days, monthly on day/Nth weekday, yearly on Chinese lunar date. Rolling generation (only the next instance in DB) + virtual projection for date-range queries.
 3. **Anchor modes**: `fixed` (schedule-driven, e.g. annual checkup) vs `floating` (completion-driven, e.g. bed sheets). Calendar-pattern types (weekly/monthly/lunar) are implicitly fixed.
 4. **Three distinct actions**: Complete / Postpone (tracked) / Skip — each with different semantics and history impact
@@ -65,11 +65,11 @@ Phase A: CLI Application (current focus)
   └── Cargo workspace: ultra-todo-core (library) + ultra-todo-cli (binary)
   └── All business logic, fully testable via command line
 
-Phase B: TUI Application (next)
+Phase B: TUI Application (next, exploratory)
   └── Add ultra-todo-tui crate (ratatui + crossterm)
-  └── Terminal-native daily-use interface: week/month/day/list views
-  └── Keyboard-driven navigation, validates UX for Phase C
-  └── Doubles as functional wireframe — outputs interaction design doc
+  └── Functional wireframe: week/month/day/list views in terminal
+  └── Validates view design + keyboard shortcuts for Phase C
+  └── Outputs interaction design doc; expected to be superseded by GUI
 
 Phase C: GUI Application (future)
   └── Add ultra-todo-gui crate (Tauri + React)

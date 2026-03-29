@@ -6,7 +6,7 @@ The project follows a **Hexagonal Architecture** (Ports and Adapters) with three
 
 1. **`ultra-todo-core`** — Rust library crate containing all business logic, data access, and models. No I/O assumptions (no CLI formatting, no TUI/GUI framework dependencies).
 2. **`ultra-todo-cli`** — (Phase A) Rust binary crate. Thin adapter that parses CLI args (via `clap`) and calls core functions. First consumer of core.
-3. **`ultra-todo-tui`** — (Phase B) Rust binary crate. Terminal user interface via `ratatui` + `crossterm`. Provides persistent, keyboard-driven calendar views. Second consumer of core. Also serves as a functional wireframe for Phase C.
+3. **`ultra-todo-tui`** — (Phase B) Rust binary crate. Terminal user interface via `ratatui` + `crossterm`. Primarily exploratory: validates view design and keyboard shortcuts for Phase C. Usable as a terminal interface but expected to be superseded by the GUI.
 4. **`ultra-todo-gui`** — (Phase C, future) Tauri application. Thin adapter that exposes core functions as Tauri commands. Third consumer of core.
 
 Layering: all three adapters depend on `ultra-todo-core` (Rust library: services, models, repository, migrations). Core owns the SQLite DB connection.

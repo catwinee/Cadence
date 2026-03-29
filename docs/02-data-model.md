@@ -2,7 +2,7 @@
 
 ## Overview
 
-All data is stored in a single SQLite database file. This schema is defined in `ultra-todo-core` and shared by both the CLI and future GUI adapters.
+All data is stored in a single SQLite database file. This schema is defined in `ultra-todo-core` and shared by all adapter phases (CLI, TUI, GUI).
 
 - **Primary keys**: UUIDs stored as TEXT for portability
 - **Timestamps**: ISO 8601 strings in UTC
@@ -206,9 +206,9 @@ Application settings as key-value pairs.
 |-----|---------|-------|-------------|
 | `day_start_hour` | `0` | A | Hour (0-6) at which a new "day" begins (affects overdue computation) |
 | `default_list_sort` | `"due"` | A | Default sort field for `utd list` |
-| `default_view` | `"week"` | B | Default GUI view on launch: `week` \| `month` \| `day` \| `list` |
-| `notification_enabled` | `true` | B | Master notification toggle |
-| `notification_advance_minutes` | `60` | B | How far in advance to send notification |
+| `default_view` | `"week"` | B+C | Default view on launch: `week` \| `month` \| `day` \| `list` |
+| `notification_enabled` | `true` | C | Master notification toggle |
+| `notification_advance_minutes` | `60` | C | How far in advance to send notification |
 
 Phase B+C keys are defined in the schema from the start but unused by the CLI. This avoids a migration when later phases begin.
 
