@@ -708,6 +708,181 @@ impl App {
         Ok(task)
     }
 
+    // ── Templates ─────────────────────────────────────────────────────
+
+    pub fn create_template(&self, input: CreateTemplateInput) -> Result<Template> {
+        if input.name.trim().is_empty() {
+            return Err(AppError::Validation("Template name cannot be empty".into()));
+        }
+
+        let id = uuid::Uuid::new_v4().to_string();
+        let group_id = input
+            .group_name
+            .as_deref()
+            .map(|name| repo::group_repo::get_by_name(&self.conn, name).map(|g| g.id))
+            .transpose()?;
+
+        repo::template_repo::insert(
+            &self.conn,
+            &id,
+            &input.name,
+            input.description.as_deref(),
+            group_id.as_deref(),
+        )?;
+
+        repo::template_repo::get_by_id(&self.conn, &id)
+    }
+
+    pub fn get_template(&self, id: &str) -> Result<Template> {
+        let mut tpl = repo::template_repo::get_by_id(&self.conn, id)?;
+        let items = repo::template_repo::list_items(&self.conn, id)?;
+        tpl.items = Some(items);
+        Ok(tpl)
+    }
+
+    pub fn list_templates(&self) -> Result<Vec<Template>> {
+        repo::template_repo::list(&self.conn)
+    }
+
+    pub fn delete_template(&self, id: &str) -> Result<()> {
+        repo::template_repo::delete(&self.conn, id)
+    }
+
+    pub fn add_template_item(&self, input: AddTemplateItemInput) -> Result<TemplateItem> {
+        repo::template_repo::get_by_id(&self.conn, &input.template_id)?;
+
+        if let Some(ref parent_id) = input.parent_item_id {
+            let parent = repo::template_repo::get_item_by_id(&self.conn, parent_id)?;
+            if parent.template_id != input.template_id {
+                return Err(AppError::Validation(
+                    "Parent item does not belong to this template".into(),
+                ));
+            }
+        }
+
+        let id = uuid::Uuid::new_v4().to_string();
+        let priority = input.priority.as_deref().unwrap_or("none");
+        validate_priority(priority)?;
+
+        let tags_json = input
+            .tags
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()?;
+        let cf_json = input
+            .custom_fields
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()?;
+
+        repo::template_repo::insert_item(
+            &self.conn,
+            &id,
+            &input.template_id,
+            input.parent_item_id.as_deref(),
+            &input.title,
+            input.description.as_deref(),
+            input.relative_due_offset_days,
+            priority,
+            tags_json.as_deref(),
+            input.notes.as_deref(),
+            cf_json.as_deref(),
+        )?;
+
+        repo::template_repo::get_item_by_id(&self.conn, &id)
+    }
+
+    pub fn activate_template(&self, template_id: &str, base_date: &str) -> Result<Vec<Task>> {
+        let tpl = self.get_template(template_id)?;
+        let items = tpl.items.unwrap_or_default();
+
+        if items.is_empty() {
+            return Err(AppError::Validation("Template has no items".into()));
+        }
+
+        let base = normalize_date(base_date)?;
+        let base_naive = chrono::NaiveDate::parse_from_str(
+            base.split('T').next().unwrap_or(&base),
+            "%Y-%m-%d",
+        )
+        .map_err(|_| AppError::Validation(format!("Invalid base date: {base_date}")))?;
+
+        let group_id = tpl.group.as_ref().map(|g| g.id.clone());
+
+        let sorted_items = topo_sort_items(&items);
+
+        let mut item_to_task: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        let mut created_tasks = Vec::new();
+
+        for item in &sorted_items {
+            let task_id = uuid::Uuid::new_v4().to_string();
+
+            let due_at = item.relative_due_offset_days.map(|offset| {
+                let due_date = base_naive + chrono::Duration::days(offset as i64);
+                format!("{}T00:00:00Z", due_date.format("%Y-%m-%d"))
+            });
+
+            let parent_task_id = item
+                .parent_item_id
+                .as_ref()
+                .and_then(|pid| item_to_task.get(pid))
+                .cloned();
+
+            let tags_json = item
+                .tags
+                .as_ref()
+                .map(serde_json::to_string)
+                .transpose()?;
+            let cf_json = item
+                .custom_fields
+                .as_ref()
+                .map(serde_json::to_string)
+                .transpose()?;
+
+            repo::task_repo::insert(
+                &self.conn,
+                &task_id,
+                &item.title,
+                item.description.as_deref(),
+                parent_task_id.as_deref(),
+                group_id.as_deref(),
+                &item.priority,
+                tags_json.as_deref(),
+                item.notes.as_deref(),
+                None,
+                cf_json.as_deref(),
+                due_at.as_deref(),
+            )?;
+
+            let history_id = uuid::Uuid::new_v4().to_string();
+            let now = self.now_str();
+            repo::history_repo::insert(&self.conn, &history_id, &task_id, "created", None, &now)?;
+
+            item_to_task.insert(item.id.clone(), task_id.clone());
+
+            let task = self.get_task(&task_id)?;
+            created_tasks.push(task);
+        }
+
+        Ok(created_tasks)
+    }
+
+    pub fn resolve_template_id(&self, prefix: &str) -> Result<String> {
+        let ids = repo::template_repo::find_ids_by_prefix(&self.conn, prefix)?;
+        if ids.is_empty() {
+            return Err(AppError::NotFound(format!(
+                "No template found with prefix '{prefix}'"
+            )));
+        }
+        if ids.len() > 1 {
+            return Err(AppError::AmbiguousId(format!(
+                "Prefix '{prefix}' matches {} templates",
+                ids.len()
+            )));
+        }
+        Ok(ids.into_iter().next().unwrap_or_default())
+    }
+
     // ── Settings ─────────────────────────────────────────────────────
 
     pub fn get_setting(&self, key: &str) -> Result<Option<String>> {
@@ -1027,6 +1202,53 @@ fn normalize_date(input: &str) -> Result<String> {
     Err(AppError::Validation(format!(
         "Invalid date '{input}'. Use YYYY-MM-DD or ISO 8601 format"
     )))
+}
+
+fn topo_sort_items(items: &[TemplateItem]) -> Vec<&TemplateItem> {
+    let ids: std::collections::HashSet<&str> = items.iter().map(|i| i.id.as_str()).collect();
+    let mut sorted: Vec<&TemplateItem> = Vec::with_capacity(items.len());
+    let mut placed: std::collections::HashSet<&str> = std::collections::HashSet::new();
+
+    // Roots first (no parent or parent not in this template)
+    let (roots, rest): (Vec<_>, Vec<_>) = items.iter().partition(|i| {
+        i.parent_item_id
+            .as_ref()
+            .is_none_or(|pid| !ids.contains(pid.as_str()))
+    });
+
+    for r in &roots {
+        sorted.push(r);
+        placed.insert(&r.id);
+    }
+
+    let mut remaining: Vec<&TemplateItem> = rest;
+    let max_passes = remaining.len() + 1;
+    for _ in 0..max_passes {
+        if remaining.is_empty() {
+            break;
+        }
+        let mut next_remaining = Vec::new();
+        for item in remaining {
+            if item
+                .parent_item_id
+                .as_ref()
+                .is_none_or(|pid| placed.contains(pid.as_str()))
+            {
+                sorted.push(item);
+                placed.insert(&item.id);
+            } else {
+                next_remaining.push(item);
+            }
+        }
+        remaining = next_remaining;
+    }
+
+    // Append any remaining (shouldn't happen with valid data)
+    for item in remaining {
+        sorted.push(item);
+    }
+
+    sorted
 }
 
 #[cfg(test)]

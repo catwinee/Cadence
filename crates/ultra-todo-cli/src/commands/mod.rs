@@ -6,3 +6,4 @@ pub mod recurrence;
 pub mod state;
 pub mod stats;
 pub mod task;
+pub mod template;

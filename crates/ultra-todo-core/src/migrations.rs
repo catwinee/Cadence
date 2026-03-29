@@ -20,6 +20,10 @@ const MIGRATIONS: &[Migration] = &[
         name: "003_add_recurrence_rules",
         sql: include_str!("../../../migrations/003_add_recurrence_rules.sql"),
     },
+    Migration {
+        name: "004_add_templates",
+        sql: include_str!("../../../migrations/004_add_templates.sql"),
+    },
 ];
 
 pub fn run_pending(conn: &Connection) -> Result<()> {

@@ -694,3 +694,127 @@ fn show_includes_history() {
     let history = detail["history"].as_array().expect("history should be array");
     assert!(history.len() >= 3, "expected >= 3 history entries, got {}", history.len());
 }
+
+// ── A7: Templates ────────────────────────────────────────────────────
+
+#[test]
+fn template_create_and_show() {
+    let (_f, db) = fresh_db();
+    run_ok(&db, &["group", "add", "Health", "--color", "#00ff00"]);
+    let tpl = run_ok(&db, &["template", "create", "Annual Health Checkup", "--group", "Health"]);
+    let tpl_id = tpl["id"].as_str().unwrap();
+
+    let shown = run_ok(&db, &["template", "show", tpl_id]);
+    assert_eq!(shown["name"].as_str().unwrap(), "Annual Health Checkup");
+    assert_eq!(shown["group"]["name"].as_str().unwrap(), "Health");
+}
+
+#[test]
+fn template_add_items_with_hierarchy() {
+    let (_f, db) = fresh_db();
+    run_ok(&db, &["group", "add", "Health", "--color", "#00ff00"]);
+    let tpl = run_ok(&db, &["template", "create", "Annual Health Checkup", "--group", "Health"]);
+    let tpl_id = tpl["id"].as_str().unwrap();
+
+    let root = run_ok(&db, &["template", "add-item", tpl_id, "Annual Checkup", "--offset", "0"]);
+    let root_id = root["id"].as_str().unwrap();
+    run_ok(&db, &["template", "add-item", tpl_id, "Eye Exam", "--parent-item", root_id, "--offset", "0"]);
+    run_ok(&db, &["template", "add-item", tpl_id, "Dental", "--parent-item", root_id, "--offset", "14"]);
+    run_ok(&db, &["template", "add-item", tpl_id, "Blood Work", "--parent-item", root_id, "--offset", "30", "--priority", "high"]);
+
+    let shown = run_ok(&db, &["template", "show", tpl_id]);
+    assert_eq!(shown["items"].as_array().unwrap().len(), 4);
+}
+
+#[test]
+fn template_activate_creates_tasks() {
+    let (_f, db) = fresh_db();
+    run_ok(&db, &["group", "add", "Health", "--color", "#00ff00"]);
+    let tpl = run_ok(&db, &["template", "create", "Annual Health Checkup", "--group", "Health"]);
+    let tpl_id = tpl["id"].as_str().unwrap();
+
+    let root = run_ok(&db, &["template", "add-item", tpl_id, "Annual Checkup", "--offset", "0"]);
+    let root_id = root["id"].as_str().unwrap();
+    run_ok(&db, &["template", "add-item", tpl_id, "Eye Exam", "--parent-item", root_id, "--offset", "0"]);
+    run_ok(&db, &["template", "add-item", tpl_id, "Dental", "--parent-item", root_id, "--offset", "14"]);
+    run_ok(&db, &["template", "add-item", tpl_id, "Blood Work", "--parent-item", root_id, "--offset", "30", "--priority", "high"]);
+
+    let activated: Vec<Value> = serde_json::from_value(
+        run_ok(&db, &["template", "activate", tpl_id, "--date", "2026-05-01"])
+    ).unwrap();
+    assert_eq!(activated.len(), 4);
+
+    let checkup = activated.iter().find(|t| t["title"] == "Annual Checkup").unwrap();
+    assert_eq!(checkup["due_at"].as_str().unwrap(), "2026-05-01T00:00:00Z");
+
+    let dental = activated.iter().find(|t| t["title"] == "Dental").unwrap();
+    assert_eq!(dental["due_at"].as_str().unwrap(), "2026-05-15T00:00:00Z");
+
+    let blood = activated.iter().find(|t| t["title"] == "Blood Work").unwrap();
+    assert_eq!(blood["due_at"].as_str().unwrap(), "2026-05-31T00:00:00Z");
+    assert_eq!(blood["priority"].as_str().unwrap(), "high");
+}
+
+#[test]
+fn template_activate_preserves_tree() {
+    let (_f, db) = fresh_db();
+    run_ok(&db, &["group", "add", "Health", "--color", "#00ff00"]);
+    let tpl = run_ok(&db, &["template", "create", "Health", "--group", "Health"]);
+    let tpl_id = tpl["id"].as_str().unwrap();
+
+    let root = run_ok(&db, &["template", "add-item", tpl_id, "Root", "--offset", "0"]);
+    let root_id = root["id"].as_str().unwrap();
+    run_ok(&db, &["template", "add-item", tpl_id, "C1", "--parent-item", root_id, "--offset", "0"]);
+    run_ok(&db, &["template", "add-item", tpl_id, "C2", "--parent-item", root_id, "--offset", "7"]);
+    run_ok(&db, &["template", "add-item", tpl_id, "C3", "--parent-item", root_id, "--offset", "14"]);
+
+    let activated: Vec<Value> = serde_json::from_value(
+        run_ok(&db, &["template", "activate", tpl_id, "--date", "2026-05-01"])
+    ).unwrap();
+    let task_root_id = activated.iter().find(|t| t["title"] == "Root").unwrap()["id"].as_str().unwrap();
+
+    let tree = run_ok(&db, &["tree", task_root_id]);
+    assert_eq!(tree["children"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn template_activate_inherits_group() {
+    let (_f, db) = fresh_db();
+    run_ok(&db, &["group", "add", "Health", "--color", "#00ff00"]);
+    let tpl = run_ok(&db, &["template", "create", "Grp", "--group", "Health"]);
+    let tpl_id = tpl["id"].as_str().unwrap();
+    run_ok(&db, &["template", "add-item", tpl_id, "Item", "--offset", "0"]);
+
+    let activated: Vec<Value> = serde_json::from_value(
+        run_ok(&db, &["template", "activate", tpl_id, "--date", "2026-05-01"])
+    ).unwrap();
+    assert_eq!(activated[0]["group"]["name"].as_str().unwrap(), "Health");
+}
+
+#[test]
+fn template_list() {
+    let (_f, db) = fresh_db();
+    run_ok(&db, &["template", "create", "Tpl A"]);
+    run_ok(&db, &["template", "create", "Tpl B"]);
+
+    let list: Vec<Value> = serde_json::from_value(run_ok(&db, &["template", "list"])).unwrap();
+    assert!(list.len() >= 2);
+}
+
+#[test]
+fn template_delete_does_not_affect_tasks() {
+    let (_f, db) = fresh_db();
+    let tpl = run_ok(&db, &["template", "create", "Del"]);
+    let tpl_id = tpl["id"].as_str().unwrap();
+    run_ok(&db, &["template", "add-item", tpl_id, "Item", "--offset", "0"]);
+
+    let activated: Vec<Value> = serde_json::from_value(
+        run_ok(&db, &["template", "activate", tpl_id, "--date", "2026-05-01"])
+    ).unwrap();
+    let task_id = activated[0]["id"].as_str().unwrap();
+
+    run_ok(&db, &["template", "delete", tpl_id, "--yes"]);
+
+    let task = run_ok(&db, &["show", task_id]);
+    assert_eq!(task["title"].as_str().unwrap(), "Item");
+}

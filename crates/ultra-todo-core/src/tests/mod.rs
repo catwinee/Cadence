@@ -14,6 +14,7 @@ mod recurrence;
 mod state_machine;
 mod subtasks;
 mod history_stats;
+mod templates;
 
 fn app() -> App {
     App::new_in_memory().expect("Failed to create in-memory app")
