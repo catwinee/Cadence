@@ -39,9 +39,15 @@ This document defines the responsibilities of three agents collaborating on Ultr
    - Test coverage: unit tests exist for core logic, especially state machine and recurrence engine
    - Verify that `--json` output is well-structured and consistent across commands
 
-**Outputs**: Review comments, approval/rejection decisions
+**Outputs**: Review comments (in handoff file), approval/rejection decisions
 
-**Does NOT**: Write application code, modify docs, make design decisions (escalates to Spec Agent or user)
+**Access level: ask-only.** The only file Review Agent may write is its own `handoff/HANDOFF-review.md`. It does NOT:
+- Write or modify any files under `docs/` (even to fix a typo — flag it for Spec Agent)
+- Write application code or tests under `crates/`
+- Commit to `main` branch
+- Make design decisions (escalate to Spec Agent or user)
+
+If a review finding has an obvious fix, the Review Agent should **describe the problem and suggest specific wording** in its handoff, then let the owning agent apply the change.
 
 ### Code Agent
 
@@ -60,17 +66,9 @@ This document defines the responsibilities of three agents collaborating on Ultr
 
 **Does NOT**: Modify `docs/` (if a spec is unclear or seems wrong, flag it for Spec Agent), make design decisions unilaterally
 
-### Role Overlap
-
-The three roles have distinct **focus areas** but are not rigid silos:
-
-- **Review Agent may also spec**: When reviewing docs, the Review Agent often identifies missing requirements, ambiguous wording, or implicit user decisions that were never formalised. It should capture these as review findings and, when the fix is obvious, suggest the specific wording. The Spec Agent applies the changes, but the insight originates from Review.
-- **Spec Agent may also review**: When updating docs after a review round, the Spec Agent naturally re-reads and cross-checks the full document set. If it spots inconsistencies that the Review Agent missed, it should fix them directly (it owns `docs/`).
-- **The difference is accountability**: Spec Agent is accountable for doc correctness; Review Agent is accountable for catching what Spec Agent missed. Both look at the same documents, but from different angles — author vs auditor.
-
-This overlap is intentional. The user's intent can surface in conversation with any agent. Every agent should capture such implicit information into the handoff or flag it for the appropriate owner, rather than letting it be lost when the session ends.
-
 ## Workflow
+
+> **Principle**: Insights can originate from any agent (e.g. Review Agent spots a missing requirement), but **only the owning agent writes the change**. If you spot something outside your ownership, describe it clearly in your handoff and let the owner act on it. This keeps accountability clear: Spec Agent is accountable for doc correctness, Review Agent for catching what Spec missed, Code Agent for implementation quality.
 
 1. User discusses requirements with **Spec Agent**, who writes/updates `docs/`
 2. **Review Agent** reviews docs → approve or request changes → Spec Agent fixes
@@ -99,13 +97,24 @@ This overlap is intentional. The user's intent can surface in conversation with 
 
 ## Handoff Protocol
 
-Agents communicate state via handoff files in the `handoff/` directory. Each agent maintains its own file: `handoff/HANDOFF-spec.md`, `handoff/HANDOFF-review.md`, `handoff/HANDOFF-code.md`.
-
-The `handoff/` directory is **`.gitignore`d** — it is not tracked on `main` and will not be pushed to the remote. Files are persisted on the `_handoff` orphan branch via `scripts/handoff.sh`. The `read` command dumps files from the branch to `handoff/` on disk so humans can review them in the file system or IDE.
+Agents communicate state via handoff files. Each agent owns one file: `HANDOFF-spec.md`, `HANDOFF-review.md`, `HANDOFF-code.md`.
 
 ### Why
 
-When an agent session ends (context limit or task completion), the replacement agent needs to recover not just the formal docs, but the **in-flight state** — what's in progress, what's blocked, what decisions haven't yet been formalised into docs. The handoff files capture this transient state. Humans can also review them to understand agent coordination.
+When an agent session ends (context limit or task completion), the replacement agent needs to recover not just the formal docs, but the **in-flight state** — what's in progress, what's blocked, what decisions haven't yet been formalized into docs. The handoff files capture this transient state. Humans can also review them to understand agent coordination.
+
+### Storage model
+
+Handoff files have two locations:
+
+| Location | Purpose | Tracked by git? |
+|----------|---------|-----------------|
+| `handoff/` directory | On-disk copies for human review and IDE browsing | **No** — `.gitignore`d, not committed to `main`, not pushed to remote |
+| `_handoff` orphan branch | Persistent storage with commit history | Yes — local branch only, never pushed |
+
+- `handoff.sh read` pulls files **from** `_handoff` branch **to** `handoff/` on disk (and prints to stdout).
+- `handoff.sh write` pushes files **from** `handoff/` on disk **to** `_handoff` branch. The disk copy remains.
+- On a fresh clone or new machine, run `handoff.sh read` to populate `handoff/` from the `_handoff` branch.
 
 ### How
 
@@ -119,9 +128,10 @@ All operations use `scripts/handoff.sh`:
 ./scripts/handoff.sh read code
 
 # Write your handoff (do this before session ends)
-#   1. Create/update handoff/HANDOFF-<role>.md in the working directory
-#   2. Commit it to _handoff branch:
+#   1. Create/update handoff/HANDOFF-<role>.md
+#   2. Commit it to _handoff branch for history:
 ./scripts/handoff.sh write <role> "<summary message>"
+#   The disk copy in handoff/ remains for human review.
 
 # View handoff commit history
 ./scripts/handoff.sh log
@@ -189,6 +199,6 @@ When any agent is replaced (new conversation due to context limits), follow this
 
 - **Spec Agent**: commits doc changes to `main` when a batch of updates is complete (e.g. after resolving review issues). Ask the user before committing.
 - **Code Agent**: commits code to `main` (or a feature branch if the user prefers) at each milestone. Ask the user before committing.
-- **Review Agent**: typically does not commit to `main`; review findings go into the handoff. May commit infrastructure changes (e.g. scripts, .gitignore) when the user approves.
+- **Review Agent**: does **NOT** commit to `main`. All review output goes into `handoff/HANDOFF-review.md` via `handoff.sh write`. If infrastructure changes are needed (scripts, .gitignore), describe them in the handoff for Spec or Code Agent to implement.
 - **All agents**: write their handoff to `_handoff` branch (via `handoff.sh write`) before ending a session. This is separate from `main` commits.
 - **Never push** the `_handoff` branch to remote. `git push origin main` is the normal workflow.
