@@ -266,3 +266,129 @@ fn prefix_works_with_parent_flag() {
     let child = run_ok(&db, &["add", "Child via prefix", "--parent", prefix]);
     assert_eq!(child["parent_id"].as_str().unwrap(), pid);
 }
+
+// ── Recurrence ──────────────────────────────────────────────────────
+
+#[test]
+fn create_floating_recurring_task() {
+    let (_f, db) = fresh_db();
+    let task = run_ok(&db, &[
+        "add", "Change sheets", "--due", "2026-04-01",
+        "--recur", "2 weeks", "--anchor", "floating",
+    ]);
+    assert!(task["recurrence"].is_object());
+    assert_eq!(task["recurrence"]["anchor_mode"].as_str().unwrap(), "floating");
+    assert_eq!(task["recurrence"]["pattern"]["type"].as_str().unwrap(), "simple");
+    assert_eq!(task["recurrence"]["pattern"]["value"].as_u64().unwrap(), 2);
+    assert_eq!(task["recurrence"]["pattern"]["unit"].as_str().unwrap(), "week");
+}
+
+#[test]
+fn create_fixed_recurring_task() {
+    let (_f, db) = fresh_db();
+    let task = run_ok(&db, &[
+        "add", "Eye exam", "--due", "2026-03-01",
+        "--recur", "1 year", "--anchor", "fixed",
+    ]);
+    assert_eq!(task["recurrence"]["anchor_mode"].as_str().unwrap(), "fixed");
+    assert_eq!(task["recurrence"]["pattern"]["type"].as_str().unwrap(), "simple");
+    assert_eq!(task["recurrence"]["pattern"]["value"].as_u64().unwrap(), 1);
+    assert_eq!(task["recurrence"]["pattern"]["unit"].as_str().unwrap(), "year");
+}
+
+#[test]
+fn complete_generates_next_instance() {
+    let (_f, db) = fresh_db();
+    let task = run_ok(&db, &[
+        "add", "Change sheets", "--due", "2026-04-01",
+        "--recur", "2 weeks", "--anchor", "fixed",
+    ]);
+    let tid = task["id"].as_str().unwrap();
+
+    let completed = run_ok(&db, &["complete", tid]);
+    assert_eq!(completed["status"].as_str().unwrap(), "completed");
+
+    let list: Vec<Value> = serde_json::from_value(run_ok(&db, &["list"])).unwrap();
+    let next = list.iter().find(|t| {
+        t["title"].as_str() == Some("Change sheets") && t["status"].as_str() == Some("pending")
+    });
+    assert!(next.is_some(), "Next instance should exist");
+    assert!(next.unwrap()["recurrence"].is_object());
+}
+
+#[test]
+fn skip_fixed_generates_correct_next_due() {
+    let (_f, db) = fresh_db();
+    let task = run_ok(&db, &[
+        "add", "Eye exam", "--due", "2026-03-01",
+        "--recur", "1 year", "--anchor", "fixed",
+    ]);
+    let tid = task["id"].as_str().unwrap();
+
+    run_ok(&db, &["skip", tid]);
+
+    let list: Vec<Value> = serde_json::from_value(run_ok(&db, &["list"])).unwrap();
+    let next = list.iter().find(|t| {
+        t["title"].as_str() == Some("Eye exam") && t["status"].as_str() == Some("pending")
+    }).unwrap();
+    assert_eq!(next["due_at"].as_str().unwrap(), "2027-03-01T00:00:00Z");
+}
+
+#[test]
+fn postpone_does_not_create_new_instance() {
+    let (_f, db) = fresh_db();
+    let task = run_ok(&db, &[
+        "add", "Quarterly review", "--due", "2026-04-01",
+        "--recur", "3 months", "--anchor", "fixed",
+    ]);
+    let tid = task["id"].as_str().unwrap();
+
+    let all_before: Vec<Value> = serde_json::from_value(
+        run_ok(&db, &["list", "--all"])
+    ).unwrap();
+    let count_before = all_before.len();
+
+    run_ok(&db, &["postpone", tid, "--to", "2026-04-15"]);
+
+    let all_after: Vec<Value> = serde_json::from_value(
+        run_ok(&db, &["list", "--all"])
+    ).unwrap();
+    assert_eq!(all_after.len(), count_before);
+}
+
+#[test]
+fn upcoming_returns_virtual_projections() {
+    let (_f, db) = fresh_db();
+    run_ok(&db, &[
+        "add", "Bi-weekly", "--due", "2026-04-01",
+        "--recur", "2 weeks", "--anchor", "fixed",
+    ]);
+
+    let projections: Vec<Value> = serde_json::from_value(
+        run_ok(&db, &["upcoming", "--from", "2026-04-01", "--to", "2026-06-30"])
+    ).unwrap();
+    assert!(!projections.is_empty());
+    assert!(projections.iter().all(|p| p["virtual"].as_bool() == Some(true)));
+}
+
+#[test]
+fn show_pattern_has_type_discriminator() {
+    let (_f, db) = fresh_db();
+    let task = run_ok(&db, &[
+        "add", "Sheets", "--due", "2026-04-01",
+        "--recur", "2 weeks", "--anchor", "fixed",
+    ]);
+
+    let tid = task["id"].as_str().unwrap();
+    let shown = run_ok(&db, &["show", tid]);
+    assert!(shown["recurrence"]["pattern"].get("type").is_some());
+}
+
+#[test]
+fn non_recurring_task_has_no_recurrence() {
+    let (_f, db) = fresh_db();
+    let task = run_ok(&db, &["add", "Plain"]);
+    assert!(
+        task.get("recurrence").is_none() || task["recurrence"].is_null()
+    );
+}

@@ -4,6 +4,7 @@ use rusqlite::{params, Connection};
 
 use crate::error::{AppError, Result};
 use crate::models::group::TaskGroup;
+use crate::models::recurrence::{RecurrencePattern, RecurrenceRule};
 use crate::models::task::{Task, TaskFilter};
 
 pub struct TaskRow {
@@ -20,6 +21,7 @@ pub struct TaskRow {
     pub custom_fields: Option<String>,
     pub due_at: Option<String>,
     pub completed_at: Option<String>,
+    pub recurrence_rule_id: Option<String>,
     pub postpone_count: i32,
     pub total_postpone_minutes: i64,
     pub sort_order: i32,
@@ -32,6 +34,11 @@ pub struct TaskRow {
     pub group_sort_order: Option<i32>,
     pub group_created_at: Option<String>,
     pub group_updated_at: Option<String>,
+    // Joined recurrence fields
+    pub recurrence_pattern: Option<String>,
+    pub recurrence_anchor_mode: Option<String>,
+    pub recurrence_anchor_date: Option<String>,
+    pub recurrence_created_at: Option<String>,
 }
 
 impl TaskRow {
@@ -63,6 +70,18 @@ impl TaskRow {
             updated_at: self.group_updated_at.unwrap_or_default(),
         });
 
+        let recurrence = self.recurrence_rule_id.as_ref().and_then(|rid| {
+            let pattern_str = self.recurrence_pattern.as_deref()?;
+            let pattern: RecurrencePattern = serde_json::from_str(pattern_str).ok()?;
+            Some(RecurrenceRule {
+                id: rid.clone(),
+                pattern,
+                anchor_mode: self.recurrence_anchor_mode.clone().unwrap_or_default(),
+                anchor_date: self.recurrence_anchor_date.clone().unwrap_or_default(),
+                created_at: None,
+            })
+        });
+
         Task {
             id: self.id,
             title: self.title,
@@ -79,6 +98,7 @@ impl TaskRow {
             completed_at: self.completed_at,
             postpone_count: self.postpone_count,
             total_postpone_minutes: self.total_postpone_minutes,
+            recurrence,
             is_overdue,
             created_at: self.created_at,
             updated_at: self.updated_at,
@@ -89,12 +109,14 @@ impl TaskRow {
 const SELECT_TASK_WITH_GROUP: &str = "SELECT
     t.id, t.title, t.description, t.parent_id, t.group_id,
     t.status, t.priority, t.tags, t.notes, t.external_url,
-    t.custom_fields, t.due_at, t.completed_at,
+    t.custom_fields, t.due_at, t.completed_at, t.recurrence_rule_id,
     t.postpone_count, t.total_postpone_minutes, t.sort_order,
     t.created_at, t.updated_at,
-    g.name, g.color, g.icon, g.sort_order, g.created_at, g.updated_at
+    g.name, g.color, g.icon, g.sort_order, g.created_at, g.updated_at,
+    r.pattern, r.anchor_mode, r.anchor_date, r.created_at
 FROM tasks t
-LEFT JOIN task_groups g ON t.group_id = g.id";
+LEFT JOIN task_groups g ON t.group_id = g.id
+LEFT JOIN recurrence_rules r ON t.recurrence_rule_id = r.id";
 
 fn row_to_task_row(row: &rusqlite::Row) -> rusqlite::Result<TaskRow> {
     Ok(TaskRow {
@@ -111,17 +133,22 @@ fn row_to_task_row(row: &rusqlite::Row) -> rusqlite::Result<TaskRow> {
         custom_fields: row.get(10)?,
         due_at: row.get(11)?,
         completed_at: row.get(12)?,
-        postpone_count: row.get(13)?,
-        total_postpone_minutes: row.get(14)?,
-        sort_order: row.get(15)?,
-        created_at: row.get(16)?,
-        updated_at: row.get(17)?,
-        group_name: row.get(18)?,
-        group_color: row.get(19)?,
-        group_icon: row.get(20)?,
-        group_sort_order: row.get(21)?,
-        group_created_at: row.get(22)?,
-        group_updated_at: row.get(23)?,
+        recurrence_rule_id: row.get(13)?,
+        postpone_count: row.get(14)?,
+        total_postpone_minutes: row.get(15)?,
+        sort_order: row.get(16)?,
+        created_at: row.get(17)?,
+        updated_at: row.get(18)?,
+        group_name: row.get(19)?,
+        group_color: row.get(20)?,
+        group_icon: row.get(21)?,
+        group_sort_order: row.get(22)?,
+        group_created_at: row.get(23)?,
+        group_updated_at: row.get(24)?,
+        recurrence_pattern: row.get(25)?,
+        recurrence_anchor_mode: row.get(26)?,
+        recurrence_anchor_date: row.get(27)?,
+        recurrence_created_at: row.get(28)?,
     })
 }
 
@@ -444,6 +471,15 @@ pub fn get_children(conn: &Connection, parent_id: &str, now: &str) -> Result<Vec
         .map(|r| r.into_task(now))
         .collect();
     Ok(tasks)
+}
+
+pub fn set_recurrence_rule_id(conn: &Connection, task_id: &str, rule_id: &str) -> Result<()> {
+    let now = chrono::Utc::now().to_rfc3339();
+    conn.execute(
+        "UPDATE tasks SET recurrence_rule_id = ?1, updated_at = ?2 WHERE id = ?3",
+        params![rule_id, &now, task_id],
+    )?;
+    Ok(())
 }
 
 pub fn has_children(conn: &Connection, id: &str) -> Result<bool> {

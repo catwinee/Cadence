@@ -117,6 +117,42 @@ impl App {
             due_at.as_deref(),
         )?;
 
+        if let Some(ref pattern_str) = input.recurrence_pattern {
+            let pattern = models::recurrence::parse_recurrence_pattern(pattern_str)
+                .map_err(AppError::Validation)?;
+
+            let anchor_mode = match &pattern {
+                models::RecurrencePattern::Simple { .. } => {
+                    input.anchor_mode.as_deref().unwrap_or("fixed").to_string()
+                }
+                _ => "fixed".to_string(),
+            };
+
+            if anchor_mode != "fixed" && anchor_mode != "floating" {
+                return Err(AppError::Validation(format!(
+                    "Invalid anchor mode '{}'. Must be 'fixed' or 'floating'",
+                    anchor_mode
+                )));
+            }
+
+            let anchor_date = due_at.as_deref().ok_or_else(|| {
+                AppError::Validation("Recurring tasks require a --due date".into())
+            })?;
+
+            let rule_id = uuid::Uuid::new_v4().to_string();
+            let now = self.now_str();
+            let pattern_json = serde_json::to_string(&pattern)?;
+            repo::recurrence_repo::insert(
+                &self.conn,
+                &rule_id,
+                &pattern_json,
+                &anchor_mode,
+                anchor_date,
+                &now,
+            )?;
+            repo::task_repo::set_recurrence_rule_id(&self.conn, &id, &rule_id)?;
+        }
+
         let now = self.now_str();
         repo::task_repo::get_by_id(&self.conn, &id, &now)
     }
@@ -301,6 +337,10 @@ impl App {
             previous_total_postpone_minutes: None,
         })?;
 
+        if task.recurrence.is_some() {
+            self.generate_next_recurrence_instance(&task, &now)?;
+        }
+
         self.get_task(id)
     }
 
@@ -331,6 +371,10 @@ impl App {
             previous_postpone_count: None,
             previous_total_postpone_minutes: None,
         })?;
+
+        if task.recurrence.is_some() {
+            self.generate_next_recurrence_instance(&task, &now)?;
+        }
 
         self.get_task(id)
     }
@@ -510,6 +554,108 @@ impl App {
         })
     }
 
+    // ── Recurrence ──────────────────────────────────────────────────────
+
+    fn generate_next_recurrence_instance(&self, task: &Task, completion_time: &str) -> Result<()> {
+        let rule = task.recurrence.as_ref().expect("checked by caller");
+        let current_due = task.due_at.as_deref().unwrap_or(&rule.anchor_date);
+
+        let next_due = match &rule.pattern {
+            models::RecurrencePattern::Simple { value, unit } => {
+                if rule.anchor_mode == "floating" {
+                    calculate_next_simple_due(completion_time, *value, unit)
+                } else {
+                    calculate_next_fixed_due(&rule.anchor_date, current_due, *value, unit)
+                }
+            }
+            _ => return Ok(()),
+        };
+
+        let next_due = match next_due {
+            Some(d) => d,
+            None => return Ok(()),
+        };
+
+        let new_id = uuid::Uuid::new_v4().to_string();
+        let now = self.now_str();
+
+        let group_id_str: Option<String> = task.group.as_ref().map(|g| g.id.clone());
+        repo::task_repo::insert(
+            &self.conn,
+            &new_id,
+            &task.title,
+            task.description.as_deref(),
+            task.parent_id.as_deref(),
+            group_id_str.as_deref(),
+            &task.priority,
+            task.tags.as_ref().map(|t| serde_json::to_string(t).unwrap_or_default()).as_deref(),
+            task.notes.as_deref(),
+            task.external_url.as_deref(),
+            task.custom_fields.as_ref().map(|c| serde_json::to_string(c).unwrap_or_default()).as_deref(),
+            Some(&next_due),
+        )?;
+        repo::task_repo::set_recurrence_rule_id(&self.conn, &new_id, &rule.id)?;
+
+        let history_id = uuid::Uuid::new_v4().to_string();
+        let details = serde_json::json!({ "generated_from": task.id, "due_at": &next_due });
+        repo::history_repo::insert(
+            &self.conn,
+            &history_id,
+            &new_id,
+            "created",
+            Some(&details.to_string()),
+            &now,
+        )?;
+
+        Ok(())
+    }
+
+    pub fn project_recurrences(&self, from: &str, to: &str) -> Result<Vec<ProjectedTask>> {
+        let from_norm = normalize_date(from)?;
+        let to_norm = normalize_date(to)?;
+
+        let recurring = repo::recurrence_repo::list_recurring_tasks(&self.conn)?;
+        let mut projections = Vec::new();
+
+        for info in &recurring {
+            let pattern: models::RecurrencePattern = match serde_json::from_str(&info.pattern_json) {
+                Ok(p) => p,
+                Err(_) => continue,
+            };
+
+            if let models::RecurrencePattern::Simple { value, unit } = &pattern {
+                let current_due = info.task_due_at.as_deref().unwrap_or(&info.anchor_date);
+                let mut due = current_due.to_string();
+
+                for _ in 0..365 {
+                    let next = calculate_next_fixed_due(
+                        &info.anchor_date,
+                        &due,
+                        *value,
+                        unit,
+                    );
+                    match next {
+                        Some(d) if d <= to_norm => {
+                            if d >= from_norm {
+                                projections.push(ProjectedTask {
+                                    title: info.task_title.clone(),
+                                    due_at: d.clone(),
+                                    recurrence_rule_id: info.rule_id.clone(),
+                                    virtual_instance: true,
+                                });
+                            }
+                            due = d;
+                        }
+                        _ => break,
+                    }
+                }
+            }
+        }
+
+        projections.sort_by(|a, b| a.due_at.cmp(&b.due_at));
+        Ok(projections)
+    }
+
     // ── History ──────────────────────────────────────────────────────────
 
     pub fn get_task_history(&self, task_id: &str) -> Result<Vec<TaskHistoryEntry>> {
@@ -573,6 +719,90 @@ struct UndoState {
     previous_due_at: Option<String>,
     previous_postpone_count: Option<i32>,
     previous_total_postpone_minutes: Option<i64>,
+}
+
+fn calculate_next_simple_due(from: &str, value: u32, unit: &str) -> Option<String> {
+    let dt = chrono::DateTime::parse_from_rfc3339(from)
+        .map(|d| d.with_timezone(&chrono::Utc))
+        .or_else(|_| {
+            chrono::NaiveDate::parse_from_str(from, "%Y-%m-%d")
+                .map(|d| d.and_hms_opt(0, 0, 0).unwrap().and_utc())
+        })
+        .ok()?;
+
+    let next = add_interval(dt, value, unit)?;
+    Some(next.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+}
+
+fn calculate_next_fixed_due(anchor: &str, current_due: &str, value: u32, unit: &str) -> Option<String> {
+    let anchor_dt = chrono::DateTime::parse_from_rfc3339(anchor)
+        .map(|d| d.with_timezone(&chrono::Utc))
+        .or_else(|_| {
+            chrono::NaiveDate::parse_from_str(anchor, "%Y-%m-%d")
+                .map(|d| d.and_hms_opt(0, 0, 0).unwrap().and_utc())
+        })
+        .ok()?;
+
+    let current_dt = chrono::DateTime::parse_from_rfc3339(current_due)
+        .map(|d| d.with_timezone(&chrono::Utc))
+        .or_else(|_| {
+            chrono::NaiveDate::parse_from_str(current_due, "%Y-%m-%d")
+                .map(|d| d.and_hms_opt(0, 0, 0).unwrap().and_utc())
+        })
+        .ok()?;
+
+    let mut candidate = anchor_dt;
+    let mut n = 0u32;
+    loop {
+        if candidate > current_dt {
+            return Some(candidate.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+        }
+        n += 1;
+        candidate = add_interval(anchor_dt, value * n, unit)?;
+        if n > 10000 {
+            return None;
+        }
+    }
+}
+
+fn add_interval(
+    dt: chrono::DateTime<chrono::Utc>,
+    value: u32,
+    unit: &str,
+) -> Option<chrono::DateTime<chrono::Utc>> {
+    use chrono::{Datelike, Months, NaiveDate, Timelike};
+    match unit {
+        "day" => Some(dt + chrono::Duration::days(value as i64)),
+        "week" => Some(dt + chrono::Duration::weeks(value as i64)),
+        "month" => {
+            let new_dt = dt.checked_add_months(Months::new(value))?;
+            Some(new_dt)
+        }
+        "year" => {
+            let target_year = dt.year() + value as i32;
+            let day = dt.day().min(
+                days_in_month(target_year, dt.month()),
+            );
+            let new_date = NaiveDate::from_ymd_opt(target_year, dt.month(), day)?;
+            let new_dt = new_date.and_hms_opt(
+                dt.hour(), dt.minute(), dt.second(),
+            )?;
+            Some(new_dt.and_utc())
+        }
+        _ => None,
+    }
+}
+
+fn days_in_month(year: i32, month: u32) -> u32 {
+    use chrono::{Datelike, NaiveDate};
+    if month == 12 {
+        NaiveDate::from_ymd_opt(year + 1, 1, 1)
+    } else {
+        NaiveDate::from_ymd_opt(year, month + 1, 1)
+    }
+    .and_then(|d| d.pred_opt())
+    .map(|d| d.day())
+    .unwrap_or(28)
 }
 
 fn validate_priority(p: &str) -> Result<()> {

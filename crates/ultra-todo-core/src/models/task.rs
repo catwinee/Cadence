@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use super::group::TaskGroup;
+use super::recurrence::RecurrenceRule;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Task {
@@ -29,6 +30,8 @@ pub struct Task {
     pub completed_at: Option<String>,
     pub postpone_count: i32,
     pub total_postpone_minutes: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recurrence: Option<RecurrenceRule>,
     pub is_overdue: bool,
     pub created_at: String,
     pub updated_at: String,
@@ -46,6 +49,8 @@ pub struct CreateTaskInput {
     pub external_url: Option<String>,
     pub custom_fields: Option<HashMap<String, String>>,
     pub due_at: Option<String>,
+    pub recurrence_pattern: Option<String>,
+    pub anchor_mode: Option<String>,
 }
 
 #[derive(Debug, Default)]

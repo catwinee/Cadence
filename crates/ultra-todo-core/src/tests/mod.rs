@@ -10,6 +10,7 @@ mod settings;
 mod date_normalization;
 mod error_codes;
 mod json_serialization;
+mod recurrence;
 mod state_machine;
 mod subtasks;
 

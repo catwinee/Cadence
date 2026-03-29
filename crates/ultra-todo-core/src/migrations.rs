@@ -16,6 +16,10 @@ const MIGRATIONS: &[Migration] = &[
         name: "002_add_history_and_postpone",
         sql: include_str!("../../../migrations/002_add_history_and_postpone.sql"),
     },
+    Migration {
+        name: "003_add_recurrence_rules",
+        sql: include_str!("../../../migrations/003_add_recurrence_rules.sql"),
+    },
 ];
 
 pub fn run_pending(conn: &Connection) -> Result<()> {

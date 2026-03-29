@@ -42,6 +42,14 @@ pub struct AddArgs {
     /// Parent task ID (create as subtask)
     #[arg(long)]
     pub parent: Option<String>,
+
+    /// Recurrence pattern (e.g. "2 weeks", "1 year")
+    #[arg(long)]
+    pub recur: Option<String>,
+
+    /// Anchor mode for recurrence: fixed or floating
+    #[arg(long)]
+    pub anchor: Option<String>,
 }
 
 #[derive(Args)]
@@ -145,6 +153,8 @@ pub fn cmd_add(
         external_url: args.url,
         custom_fields: parse_custom_fields(&args.custom_fields),
         parent_id,
+        recurrence_pattern: args.recur,
+        anchor_mode: args.anchor,
         ..Default::default()
     };
     let task = app.create_task(input)?;
