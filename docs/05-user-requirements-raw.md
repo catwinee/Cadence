@@ -110,9 +110,9 @@
 3. 后续 GUI 只是 core library 的另一个 adapter，迁移成本几乎为零。
 
 **最终技术决策**：
-- Cargo workspace：`ultra-todo-core`（Rust 库，所有业务逻辑）+ `ultra-todo-cli`（命令行二进制）。
-- 未来 GUI 阶段再加 `ultra-todo-gui`（Tauri + React），调用同一个 core。
-- CLI 二进制名称：`utd`。
+- Cargo workspace：`cadence-core`（Rust 库，所有业务逻辑）+ `cadence-cli`（命令行二进制）。
+- 未来 GUI 阶段再加 `cadence-gui`（Tauri + React），调用同一个 core。
+- CLI 二进制名称：`cad`。
 - 所有命令支持 `--json` 输出，用于自动化验收测试。
 
 ---
@@ -195,7 +195,7 @@
 - TUI 的双重定位：
   1. **终端用户的正式产品形态**——持久化界面、键盘导航、日历视图，日常使用。
   2. **GUI 的设计验证工具**——验证信息架构、视图布局、键盘快捷键。Phase B 结束时产出交互设计文档，作为 Phase C 的输入。
-- TUI 基于 `ratatui` + `crossterm`（Rust 生态最成熟的 TUI 框架），作为 Cargo workspace 中的第三个 crate `ultra-todo-tui`。
+- TUI 基于 `ratatui` + `crossterm`（Rust 生态最成熟的 TUI 框架），作为 Cargo workspace 中的第三个 crate `cadence-tui`。
 - TUI 在 Phase A 全部完成后开始（所有核心功能已实现），避免每加一个功能都要同步更新 TUI。
 
 ### 用户对 TUI 定位的补充

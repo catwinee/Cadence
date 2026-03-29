@@ -9,10 +9,10 @@ use clap::{Parser, Subcommand};
 use commands::{config, export, group, history, list, recurrence, state, stats, task, template};
 
 #[derive(Parser)]
-#[command(name = "utd", about = "Ultra Todo — Personal Life Tracker")]
+#[command(name = "cad", about = "Cadence — Personal Life Tracker")]
 struct Cli {
     /// Path to the database file
-    #[arg(long = "db", global = true, env = "ULTRA_TODO_DB")]
+    #[arg(long = "db", global = true, env = "CADENCE_DB")]
     db_path: Option<PathBuf>,
 
     /// Output in JSON format
@@ -78,14 +78,14 @@ enum Commands {
 fn default_db_path() -> PathBuf {
     let data_dir = dirs::data_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("ultra-todo");
-    data_dir.join("ultra-todo.db")
+        .join("cadence");
+    data_dir.join("cadence.db")
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
     let db_path = cli.db_path.unwrap_or_else(default_db_path);
-    let app = ultra_todo_core::App::new(&db_path)?;
+    let app = cadence_core::App::new(&db_path)?;
     let json = cli.json;
 
     match cli.command {
@@ -118,7 +118,7 @@ fn main() {
     if let Err(e) = run() {
         if is_json {
             let (message, code) =
-                if let Some(app_err) = e.downcast_ref::<ultra_todo_core::error::AppError>() {
+                if let Some(app_err) = e.downcast_ref::<cadence_core::error::AppError>() {
                     (app_err.to_string(), app_err.error_code())
                 } else {
                     (e.to_string(), "INTERNAL")

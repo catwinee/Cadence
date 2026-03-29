@@ -1,7 +1,7 @@
 use chrono::{Datelike, Duration, NaiveDate, Utc, Weekday};
-use ultra_todo_core::models::recurrence::ProjectedTask;
-use ultra_todo_core::models::task::{Task, TaskFilter};
-use ultra_todo_core::App;
+use cadence_core::models::recurrence::ProjectedTask;
+use cadence_core::models::task::{Task, TaskFilter};
+use cadence_core::App;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveView {

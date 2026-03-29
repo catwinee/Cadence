@@ -1,14 +1,14 @@
 [package]
-name = "ultra-todo-cli"
+name = "cadence-cli"
 version = "0.1.0"
 edition = "2021"
 
 [[bin]]
-name = "utd"
+name = "cad"
 path = "src/main.rs"
 
 [dependencies]
-ultra-todo-core = { path = "../ultra-todo-core" }
+cadence-core = { path = "../cadence-core" }
 clap = { version = "4", features = ["derive", "env"] }
 colored = "2"
 comfy-table = "7"

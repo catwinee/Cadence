@@ -1,6 +1,6 @@
 # TUI Keybindings Reference
 
-This document defines the keyboard shortcuts used in the Ultra Todo TUI (`utd-tui`). Phase C (GUI) inherits these bindings as the baseline keyboard interaction model.
+This document defines the keyboard shortcuts used in the Cadence TUI (`cad-tui`). Phase C (GUI) inherits these bindings as the baseline keyboard interaction model.
 
 ## Global Keys (available in all views)
 

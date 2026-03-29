@@ -167,7 +167,7 @@ _commit_file() {
   if [[ -n "$role" ]]; then
     local author_name
     author_name="$(echo "$role" | awk '{print toupper(substr($0,1,1)) substr($0,2)}') Agent"
-    local author_email="${role}@ultra-todo.local"
+    local author_email="${role}@cadence.local"
     new_commit=$(GIT_AUTHOR_NAME="$author_name" GIT_AUTHOR_EMAIL="$author_email" \
       GIT_COMMITTER_NAME="$author_name" GIT_COMMITTER_EMAIL="$author_email" \
       git commit-tree "$new_tree" -p "$parent_commit" -m "$message")

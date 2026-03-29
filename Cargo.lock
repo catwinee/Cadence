@@ -130,6 +130,47 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d20789868f4b01b2f2caec9f5c4e0213b41e3e5702a50157d699ae31ced2fcb"
 
 [[package]]
+name = "cadence-cli"
+version = "0.1.0"
+dependencies = [
+ "assert_cmd",
+ "cadence-core",
+ "chrono",
+ "clap",
+ "colored",
+ "comfy-table",
+ "dirs",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "cadence-core"
+version = "0.1.0"
+dependencies = [
+ "chinese-lunisolar-calendar",
+ "chrono",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "uuid",
+]
+
+[[package]]
+name = "cadence-tui"
+version = "0.1.0"
+dependencies = [
+ "cadence-core",
+ "chrono",
+ "crossterm 0.28.1",
+ "dirs",
+ "ratatui",
+ "unicode-width 0.2.0",
+]
+
+[[package]]
 name = "cassowary"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1126,47 +1167,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn",
-]
-
-[[package]]
-name = "ultra-todo-cli"
-version = "0.1.0"
-dependencies = [
- "assert_cmd",
- "chrono",
- "clap",
- "colored",
- "comfy-table",
- "dirs",
- "serde",
- "serde_json",
- "tempfile",
- "ultra-todo-core",
-]
-
-[[package]]
-name = "ultra-todo-core"
-version = "0.1.0"
-dependencies = [
- "chinese-lunisolar-calendar",
- "chrono",
- "rusqlite",
- "serde",
- "serde_json",
- "thiserror",
- "uuid",
-]
-
-[[package]]
-name = "ultra-todo-tui"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "crossterm 0.28.1",
- "dirs",
- "ratatui",
- "ultra-todo-core",
- "unicode-width 0.2.0",
 ]
 
 [[package]]

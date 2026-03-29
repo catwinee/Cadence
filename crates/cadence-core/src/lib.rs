@@ -944,7 +944,7 @@ impl App {
         let mut lines = Vec::new();
         lines.push("BEGIN:VCALENDAR".into());
         lines.push("VERSION:2.0".into());
-        lines.push("PRODID:-//Ultra Todo//EN".into());
+        lines.push("PRODID:-//Cadence//EN".into());
 
         for task in &tasks {
             lines.push("BEGIN:VTODO".into());

@@ -4,7 +4,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 use ratatui::Frame;
 
-use ultra_todo_core::models::task::Task;
+use cadence_core::models::task::Task;
 
 pub fn render(f: &mut Frame, task: &Task, area: Rect) {
     let block = Block::default()
@@ -163,8 +163,8 @@ pub fn render(f: &mut Frame, task: &Task, area: Rect) {
     f.render_widget(detail, chunks[0]);
 }
 
-fn format_pattern(pattern: &ultra_todo_core::models::recurrence::RecurrencePattern) -> String {
-    use ultra_todo_core::models::recurrence::RecurrencePattern;
+fn format_pattern(pattern: &cadence_core::models::recurrence::RecurrencePattern) -> String {
+    use cadence_core::models::recurrence::RecurrencePattern;
     match pattern {
         RecurrencePattern::Simple { value, unit } => format!("every {value} {unit}(s)"),
         RecurrencePattern::WeeklyOnDays { days } => format!("weekly on {}", days.join(", ")),

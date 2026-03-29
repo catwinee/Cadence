@@ -12,7 +12,7 @@ pub fn render(f: &mut Frame, app: &TuiApp, area: Rect) {
         .map(|h| Cell::from(*h).style(Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)));
     let header = Row::new(header_cells).height(1);
 
-    let filtered: Vec<&ultra_todo_core::models::task::Task> = app.filtered_tasks();
+    let filtered: Vec<&cadence_core::models::task::Task> = app.filtered_tasks();
     let rows: Vec<Row> = filtered
         .iter()
         .enumerate()

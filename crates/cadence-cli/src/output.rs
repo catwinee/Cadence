@@ -1,7 +1,7 @@
 use colored::Colorize;
 use comfy_table::{Cell, Color, Table};
 use serde::Serialize;
-use ultra_todo_core::models::{Task, TaskGroup, TaskHistoryEntry, TaskTree, UndoResult};
+use cadence_core::models::{Task, TaskGroup, TaskHistoryEntry, TaskTree, UndoResult};
 
 pub fn print_json<T: Serialize>(value: &T) -> Result<(), Box<dyn std::error::Error>> {
     println!("{}", serde_json::to_string_pretty(value)?);

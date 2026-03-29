@@ -14,11 +14,11 @@ Acceptance tests use the `--json` output flag and `jq` for assertions.
 
 #### Deliverables
 
-1. Cargo workspace with `ultra-todo-core` and `ultra-todo-cli`
+1. Cargo workspace with `cadence-core` and `cadence-cli`
 2. SQLite database initialization with migration system
 3. Initial schema: `tasks`, `task_groups`, `settings` tables
 4. `App` struct in core with task CRUD methods
-5. CLI commands: `utd add`, `utd show`, `utd edit`, `utd delete`, `utd list`
+5. CLI commands: `cad add`, `cad show`, `cad edit`, `cad delete`, `cad list`
 6. `--json` output mode on all commands
 7. Human-readable output with `colored` + table formatting
 
@@ -26,11 +26,11 @@ Acceptance tests use the `--json` output flag and `jq` for assertions.
 
 ```bash
 # App initializes and creates DB
-utd config list --json
+cad config list --json
 # → returns default settings, DB file exists at expected path
 
 # Create a task with all fields
-TASK=$(utd add "Buy groceries" --due 2026-04-15 --priority high \
+TASK=$(cad add "Buy groceries" --due 2026-04-15 --priority high \
   --tags "shopping,food" --notes "Check fridge first" \
   --url "https://example.com" --json)
 echo "$TASK" | jq -e '.title == "Buy groceries"'
@@ -39,28 +39,28 @@ echo "$TASK" | jq -e '.status == "pending"'
 
 # Show task
 ID=$(echo "$TASK" | jq -r '.id')
-utd show "$ID" --json | jq -e '.notes == "Check fridge first"'
+cad show "$ID" --json | jq -e '.notes == "Check fridge first"'
 
 # Edit task
-utd edit "$ID" --title "Buy groceries and snacks" --priority medium
-utd show "$ID" --json | jq -e '.title == "Buy groceries and snacks"'
-utd show "$ID" --json | jq -e '.priority == "medium"'
+cad edit "$ID" --title "Buy groceries and snacks" --priority medium
+cad show "$ID" --json | jq -e '.title == "Buy groceries and snacks"'
+cad show "$ID" --json | jq -e '.priority == "medium"'
 
 # Custom fields
-utd edit "$ID" --custom-field "store=Costco" --custom-field "budget=50"
-utd show "$ID" --json | jq -e '.custom_fields.store == "Costco"'
+cad edit "$ID" --custom-field "store=Costco" --custom-field "budget=50"
+cad show "$ID" --json | jq -e '.custom_fields.store == "Costco"'
 
 # List tasks
-utd add "Clean house" --due 2026-04-16 --json > /dev/null
-utd list --json | jq -e 'length == 2'
-utd list --sort due --json | jq -e '.[0].title == "Buy groceries and snacks"'
+cad add "Clean house" --due 2026-04-16 --json > /dev/null
+cad list --json | jq -e 'length == 2'
+cad list --sort due --json | jq -e '.[0].title == "Buy groceries and snacks"'
 
 # Delete task
-utd delete "$ID" --yes
-utd list --json | jq -e 'length == 1'
+cad delete "$ID" --yes
+cad list --json | jq -e 'length == 1'
 
 # DB persists (re-run list)
-utd list --json | jq -e 'length == 1'
+cad list --json | jq -e 'length == 1'
 ```
 
 ---
@@ -73,33 +73,33 @@ utd list --json | jq -e 'length == 1'
 
 1. `task_groups` CRUD in core + CLI
 2. Assign group on task creation and editing
-3. Filter `utd list` by group
+3. Filter `cad list` by group
 4. Colorized output: group color applied to task display
 
 #### Acceptance Criteria
 
 ```bash
 # Create groups
-G1=$(utd group add "Health" --color "#4A90D9" --json | jq -r '.id')
-G2=$(utd group add "Household" --color "#7ED321" --json | jq -r '.id')
-utd group list --json | jq -e 'length >= 3'  # 2 + Ungrouped
+G1=$(cad group add "Health" --color "#4A90D9" --json | jq -r '.id')
+G2=$(cad group add "Household" --color "#7ED321" --json | jq -r '.id')
+cad group list --json | jq -e 'length >= 3'  # 2 + Ungrouped
 
 # Assign task to group
-T1=$(utd add "Eye exam" --group "Health" --due 2026-05-01 --json | jq -r '.id')
-utd show "$T1" --json | jq -e '.group.name == "Health"'
+T1=$(cad add "Eye exam" --group "Health" --due 2026-05-01 --json | jq -r '.id')
+cad show "$T1" --json | jq -e '.group.name == "Health"'
 
 # Filter by group
-utd add "Change sheets" --group "Household" --due 2026-04-20 --json > /dev/null
-utd list --group "Health" --json | jq -e 'length == 1'
-utd list --group "Health" --json | jq -e '.[0].title == "Eye exam"'
+cad add "Change sheets" --group "Household" --due 2026-04-20 --json > /dev/null
+cad list --group "Health" --json | jq -e 'length == 1'
+cad list --group "Health" --json | jq -e '.[0].title == "Eye exam"'
 
 # Edit group
-utd group edit "$G1" --color "#FF5733"
-utd group list --json | jq -e '.[] | select(.name=="Health") | .color == "#FF5733"'
+cad group edit "$G1" --color "#FF5733"
+cad group list --json | jq -e '.[] | select(.name=="Health") | .color == "#FF5733"'
 
 # Delete group (tasks move to Ungrouped)
-utd group delete "$G2" --yes
-utd show "$(utd list --json | jq -r '.[] | select(.title=="Change sheets") | .id')" --json \
+cad group delete "$G2" --yes
+cad show "$(cad list --json | jq -r '.[] | select(.title=="Change sheets") | .id')" --json \
   | jq -e '.group.name == "Ungrouped"'
 ```
 
@@ -122,51 +122,51 @@ utd show "$(utd list --json | jq -r '.[] | select(.title=="Change sheets") | .id
 
 ```bash
 # Complete a task
-T1=$(utd add "Task A" --due 2026-04-10 --json | jq -r '.id')
-utd complete "$T1"
-utd show "$T1" --json | jq -e '.status == "completed"'
-utd show "$T1" --json | jq -e '.completed_at != null'
+T1=$(cad add "Task A" --due 2026-04-10 --json | jq -r '.id')
+cad complete "$T1"
+cad show "$T1" --json | jq -e '.status == "completed"'
+cad show "$T1" --json | jq -e '.completed_at != null'
 
 # Undo complete
-utd undo --json | jq -e '.action == "undo_complete"'
-utd show "$T1" --json | jq -e '.status != "completed"'
+cad undo --json | jq -e '.action == "undo_complete"'
+cad show "$T1" --json | jq -e '.status != "completed"'
 
 # Skip a task
-T2=$(utd add "Task B" --due 2026-04-10 --json | jq -r '.id')
-utd skip "$T2"
-utd show "$T2" --json | jq -e '.status == "skipped"'
+T2=$(cad add "Task B" --due 2026-04-10 --json | jq -r '.id')
+cad skip "$T2"
+cad show "$T2" --json | jq -e '.status == "skipped"'
 
 # Cancel a task
-T3=$(utd add "Task C" --due 2026-04-10 --json | jq -r '.id')
-utd cancel "$T3"
-utd show "$T3" --json | jq -e '.status == "cancelled"'
+T3=$(cad add "Task C" --due 2026-04-10 --json | jq -r '.id')
+cad cancel "$T3"
+cad show "$T3" --json | jq -e '.status == "cancelled"'
 
 # Postpone with tracking
-T4=$(utd add "Task D" --due 2026-04-10 --json | jq -r '.id')
-utd postpone "$T4" --to 2026-04-15 --reason "Too busy"
-utd show "$T4" --json | jq -e '.due_at == "2026-04-15T00:00:00Z"'
-utd show "$T4" --json | jq -e '.postpone_count == 1'
+T4=$(cad add "Task D" --due 2026-04-10 --json | jq -r '.id')
+cad postpone "$T4" --to 2026-04-15 --reason "Too busy"
+cad show "$T4" --json | jq -e '.due_at == "2026-04-15T00:00:00Z"'
+cad show "$T4" --json | jq -e '.postpone_count == 1'
 
 # Postpone again
-utd postpone "$T4" --to 2026-04-20
-utd show "$T4" --json | jq -e '.postpone_count == 2'
-utd show "$T4" --json | jq -e '.total_postpone_minutes > 0'
+cad postpone "$T4" --to 2026-04-20
+cad show "$T4" --json | jq -e '.postpone_count == 2'
+cad show "$T4" --json | jq -e '.total_postpone_minutes > 0'
 
 # History shows all events
-utd history --task "$T4" --json | jq -e '[.[] | select(.action=="postponed")] | length == 2'
+cad history --task "$T4" --json | jq -e '[.[] | select(.action=="postponed")] | length == 2'
 
 # Overdue detection (computed, not stored)
-T5=$(utd add "Overdue task" --due 2020-01-01 --json | jq -r '.id')
-utd show "$T5" --json | jq -e '.status == "pending"'       # stored status is still pending
-utd show "$T5" --json | jq -e '.is_overdue == true'         # computed flag
-utd list --overdue --json | jq -e 'length >= 1'
+T5=$(cad add "Overdue task" --due 2020-01-01 --json | jq -r '.id')
+cad show "$T5" --json | jq -e '.status == "pending"'       # stored status is still pending
+cad show "$T5" --json | jq -e '.is_overdue == true'         # computed flag
+cad list --overdue --json | jq -e 'length >= 1'
 
 # Overdue sorts first in list
-utd list --json | jq -e '.[0].is_overdue == true'
+cad list --json | jq -e '.[0].is_overdue == true'
 
 # Cannot complete an already-completed task
-utd complete "$T1"
-utd complete "$T1" 2>&1 | grep -qi "already completed\|invalid"
+cad complete "$T1"
+cad complete "$T1" 2>&1 | grep -qi "already completed\|invalid"
 ```
 
 ---
@@ -177,9 +177,9 @@ utd complete "$T1" 2>&1 | grep -qi "already completed\|invalid"
 
 #### Deliverables
 
-1. `--parent <id>` flag on `utd add`
-2. `utd tree <id>` command showing subtask tree
-3. `utd list --tree` for tree-structured listing
+1. `--parent <id>` flag on `cad add`
+2. `cad tree <id>` command showing subtask tree
+3. `cad list --tree` for tree-structured listing
 4. Cascading delete with confirmation
 5. Subtasks inherit group from parent (overridable)
 6. **ID prefix matching**: all commands accepting a task/group/template ID resolve prefixes (see `01-requirements.md` §4.0). New `AMBIGUOUS_ID` error code.
@@ -190,47 +190,47 @@ utd complete "$T1" 2>&1 | grep -qi "already completed\|invalid"
 # --- Subtasks ---
 
 # Create parent with children
-PARENT=$(utd add "Annual Checkup" --group "Health" --due 2026-05-01 --json | jq -r '.id')
-C1=$(utd add "Eye Exam" --parent "$PARENT" --due 2026-05-01 --json | jq -r '.id')
-C2=$(utd add "Dental" --parent "$PARENT" --due 2026-05-15 --json | jq -r '.id')
-C3=$(utd add "Blood Work" --parent "$PARENT" --due 2026-05-30 --json | jq -r '.id')
+PARENT=$(cad add "Annual Checkup" --group "Health" --due 2026-05-01 --json | jq -r '.id')
+C1=$(cad add "Eye Exam" --parent "$PARENT" --due 2026-05-01 --json | jq -r '.id')
+C2=$(cad add "Dental" --parent "$PARENT" --due 2026-05-15 --json | jq -r '.id')
+C3=$(cad add "Blood Work" --parent "$PARENT" --due 2026-05-30 --json | jq -r '.id')
 
 # Children inherit group
-utd show "$C1" --json | jq -e '.group.name == "Health"'
+cad show "$C1" --json | jq -e '.group.name == "Health"'
 
 # Tree display
-utd tree "$PARENT" --json | jq -e '.children | length == 3'
+cad tree "$PARENT" --json | jq -e '.children | length == 3'
 
 # Nested subtask
-GC=$(utd add "Retinal Scan" --parent "$C1" --json | jq -r '.id')
-utd tree "$PARENT" --json | jq -e '.children[0].children | length == 1'
+GC=$(cad add "Retinal Scan" --parent "$C1" --json | jq -r '.id')
+cad tree "$PARENT" --json | jq -e '.children[0].children | length == 1'
 
 # List with tree flag
-utd list --tree --json | jq -e '.[] | select(.id == "'"$PARENT"'") | .children | length == 3'
+cad list --tree --json | jq -e '.[] | select(.id == "'"$PARENT"'") | .children | length == 3'
 
 # Cascading delete
-utd delete "$PARENT" --yes
-utd show "$C1" --json 2>&1 | grep -qi "not found"
-utd show "$GC" --json 2>&1 | grep -qi "not found"
+cad delete "$PARENT" --yes
+cad show "$C1" --json 2>&1 | grep -qi "not found"
+cad show "$GC" --json 2>&1 | grep -qi "not found"
 
 # --- ID Prefix Matching ---
 
 # Create a task and get its full ID
-T_FULL=$(utd add "Prefix test" --json | jq -r '.id')
+T_FULL=$(cad add "Prefix test" --json | jq -r '.id')
 T_PREFIX=${T_FULL:0:8}  # first 8 characters
 
 # Prefix resolves correctly
-utd show "$T_PREFIX" --json | jq -e ".id == \"$T_FULL\""
+cad show "$T_PREFIX" --json | jq -e ".id == \"$T_FULL\""
 
 # Full ID still works
-utd show "$T_FULL" --json | jq -e ".id == \"$T_FULL\""
+cad show "$T_FULL" --json | jq -e ".id == \"$T_FULL\""
 
 # Non-existent prefix returns NOT_FOUND with correct error code
-utd show "zzzzz" --json | jq -e '.code == "NOT_FOUND"'; [ ${PIPESTATUS[0]} -ne 0 ]
+cad show "zzzzz" --json | jq -e '.code == "NOT_FOUND"'; [ ${PIPESTATUS[0]} -ne 0 ]
 
 # Ambiguous prefix returns AMBIGUOUS_ID
-T_FULL2=$(utd add "Prefix test 2" --json | jq -r '.id')
-utd show "${T_FULL:0:1}" --json | jq -e '.code == "AMBIGUOUS_ID"' || true  # 1-char prefix likely ambiguous
+T_FULL2=$(cad add "Prefix test 2" --json | jq -r '.id')
+cad show "${T_FULL:0:1}" --json | jq -e '.code == "AMBIGUOUS_ID"' || true  # 1-char prefix likely ambiguous
 ```
 
 ---
@@ -244,52 +244,52 @@ utd show "${T_FULL:0:1}" --json | jq -e '.code == "AMBIGUOUS_ID"' || true  # 1-c
 1. `recurrence_rules` table with JSON `pattern` column (see `02-data-model.md`)
 2. `RecurrencePattern` enum in core with `SimpleInterval` variant (other variants defined but unimplemented — return "unsupported pattern" error)
 3. RecurrenceEngine: next instance calculation for both anchor modes (fixed/floating)
-4. `--recur` and `--anchor` flags on `utd add` (parses simple interval syntax: `"2 weeks"`, `"1 year"`, etc.)
+4. `--recur` and `--anchor` flags on `cad add` (parses simple interval syntax: `"2 weeks"`, `"1 year"`, etc.)
 5. Auto-generation of next instance on complete/skip
-6. `utd upcoming` command for virtual projection of future instances
-7. Recurrence info included in `utd show` JSON output as nested `recurrence` object
+6. `cad upcoming` command for virtual projection of future instances
+7. Recurrence info included in `cad show` JSON output as nested `recurrence` object
 
 #### Acceptance Criteria
 
 ```bash
 # Create floating recurring task
-T1=$(utd add "Change sheets" --due 2026-04-01 --recur "2 weeks" --anchor floating --json | jq -r '.id')
-utd show "$T1" --json | jq -e '.recurrence != null'
-utd show "$T1" --json | jq -e '.recurrence.anchor_mode == "floating"'
-utd show "$T1" --json | jq -e '.recurrence.pattern.type == "simple"'
-utd show "$T1" --json | jq -e '.recurrence.pattern.value == 2'
-utd show "$T1" --json | jq -e '.recurrence.pattern.unit == "week"'
+T1=$(cad add "Change sheets" --due 2026-04-01 --recur "2 weeks" --anchor floating --json | jq -r '.id')
+cad show "$T1" --json | jq -e '.recurrence != null'
+cad show "$T1" --json | jq -e '.recurrence.anchor_mode == "floating"'
+cad show "$T1" --json | jq -e '.recurrence.pattern.type == "simple"'
+cad show "$T1" --json | jq -e '.recurrence.pattern.value == 2'
+cad show "$T1" --json | jq -e '.recurrence.pattern.unit == "week"'
 
 # Complete → generates next instance (floating: from completion time)
-utd complete "$T1"
-utd show "$T1" --json | jq -e '.status == "completed"'
+cad complete "$T1"
+cad show "$T1" --json | jq -e '.status == "completed"'
 # Find the newly generated task (same recurrence rule, pending status)
-T1_NEXT=$(utd list --json | jq -r '.[] | select(.status=="pending" and .title=="Change sheets") | .id')
+T1_NEXT=$(cad list --json | jq -r '.[] | select(.status=="pending" and .title=="Change sheets") | .id')
 [ -n "$T1_NEXT" ]  # next instance exists
-utd show "$T1_NEXT" --json | jq -e '.recurrence != null'
+cad show "$T1_NEXT" --json | jq -e '.recurrence != null'
 
 # Create fixed recurring task
-T2=$(utd add "Eye exam" --due 2026-03-01 --recur "1 year" --anchor fixed --json | jq -r '.id')
+T2=$(cad add "Eye exam" --due 2026-03-01 --recur "1 year" --anchor fixed --json | jq -r '.id')
 
 # Skip → generates next instance (fixed: from anchor date)
-utd skip "$T2"
-T2_NEXT=$(utd list --json | jq -r '.[] | select(.status=="pending" and .title=="Eye exam") | .id')
-utd show "$T2_NEXT" --json | jq -e '.due_at == "2027-03-01T00:00:00Z"'
+cad skip "$T2"
+T2_NEXT=$(cad list --json | jq -r '.[] | select(.status=="pending" and .title=="Eye exam") | .id')
+cad show "$T2_NEXT" --json | jq -e '.due_at == "2027-03-01T00:00:00Z"'
 
 # Postpone does NOT generate new instance
-T3=$(utd add "Quarterly review" --due 2026-04-01 --recur "3 months" --anchor fixed --json | jq -r '.id')
-COUNT_BEFORE=$(utd list --all --json | jq 'length')
-utd postpone "$T3" --to 2026-04-15
-COUNT_AFTER=$(utd list --all --json | jq 'length')
+T3=$(cad add "Quarterly review" --due 2026-04-01 --recur "3 months" --anchor fixed --json | jq -r '.id')
+COUNT_BEFORE=$(cad list --all --json | jq 'length')
+cad postpone "$T3" --to 2026-04-15
+COUNT_AFTER=$(cad list --all --json | jq 'length')
 [ "$COUNT_BEFORE" -eq "$COUNT_AFTER" ]  # no new task created
 
 # Virtual projection
-utd upcoming --from 2026-04-01 --to 2026-12-31 --json | jq -e 'length > 0'
+cad upcoming --from 2026-04-01 --to 2026-12-31 --json | jq -e 'length > 0'
 # Projected instances are marked as virtual
-utd upcoming --from 2026-04-01 --to 2026-12-31 --json | jq -e '[.[] | select(.virtual==true)] | length > 0'
+cad upcoming --from 2026-04-01 --to 2026-12-31 --json | jq -e '[.[] | select(.virtual==true)] | length > 0'
 
 # Pattern stored as JSON (verify extensible format)
-utd show "$T1_NEXT" --json | jq -e '.recurrence.pattern | has("type")'
+cad show "$T1_NEXT" --json | jq -e '.recurrence.pattern | has("type")'
 ```
 
 ---
@@ -305,7 +305,7 @@ utd show "$T1_NEXT" --json | jq -e '.recurrence.pattern | has("type")'
 3. **Monthly on Nth Weekday**: `RecurrencePattern::MonthlyOnNthWeekday` — repeat on Nth occurrence of a weekday
 4. **Yearly Lunar Date**: `RecurrencePattern::YearlyLunarDate` — repeat on a Chinese lunar calendar date, with leap month handling
 5. CLI pattern parsing for all new syntaxes (see `01-requirements.md` §4.5)
-6. Virtual projection (`utd upcoming`) supports all pattern types
+6. Virtual projection (`cad upcoming`) supports all pattern types
 7. Lunar calendar conversion via external crate (e.g. `chinese-lunisolar-calendar`)
 
 #### Acceptance Criteria
@@ -313,58 +313,58 @@ utd show "$T1_NEXT" --json | jq -e '.recurrence.pattern | has("type")'
 ```bash
 # --- Weekly on Days ---
 
-T1=$(utd add "Gym" --due 2026-04-13 --recur "weekly mon,wed,fri" --json | jq -r '.id')
-utd show "$T1" --json | jq -e '.recurrence.pattern.type == "weekly_on_days"'
-utd show "$T1" --json | jq -e '.recurrence.pattern.days == ["mon","wed","fri"]'
-utd show "$T1" --json | jq -e '.recurrence.anchor_mode == "fixed"'
+T1=$(cad add "Gym" --due 2026-04-13 --recur "weekly mon,wed,fri" --json | jq -r '.id')
+cad show "$T1" --json | jq -e '.recurrence.pattern.type == "weekly_on_days"'
+cad show "$T1" --json | jq -e '.recurrence.pattern.days == ["mon","wed","fri"]'
+cad show "$T1" --json | jq -e '.recurrence.anchor_mode == "fixed"'
 
 # Complete Monday → next instance is Wednesday
-utd complete "$T1"
-T1_NEXT=$(utd list --json | jq -r '.[] | select(.status=="pending" and .title=="Gym") | .id')
-utd show "$T1_NEXT" --json | jq -e '.due_at == "2026-04-15T00:00:00Z"'  # Wednesday
+cad complete "$T1"
+T1_NEXT=$(cad list --json | jq -r '.[] | select(.status=="pending" and .title=="Gym") | .id')
+cad show "$T1_NEXT" --json | jq -e '.due_at == "2026-04-15T00:00:00Z"'  # Wednesday
 
 # --- Monthly on Day ---
 
-T2=$(utd add "Payday" --due 2026-04-15 --recur "monthly 15" --json | jq -r '.id')
-utd show "$T2" --json | jq -e '.recurrence.pattern.type == "monthly_on_day"'
-utd complete "$T2"
-T2_NEXT=$(utd list --json | jq -r '.[] | select(.status=="pending" and .title=="Payday") | .id')
-utd show "$T2_NEXT" --json | jq -e '.due_at == "2026-05-15T00:00:00Z"'
+T2=$(cad add "Payday" --due 2026-04-15 --recur "monthly 15" --json | jq -r '.id')
+cad show "$T2" --json | jq -e '.recurrence.pattern.type == "monthly_on_day"'
+cad complete "$T2"
+T2_NEXT=$(cad list --json | jq -r '.[] | select(.status=="pending" and .title=="Payday") | .id')
+cad show "$T2_NEXT" --json | jq -e '.due_at == "2026-05-15T00:00:00Z"'
 
 # Monthly on 31 → February clamps to last day
-T2B=$(utd add "Month end review" --due 2026-01-31 --recur "monthly 31" --json | jq -r '.id')
-utd complete "$T2B"
-T2B_NEXT=$(utd list --json | jq -r '.[] | select(.status=="pending" and .title=="Month end review") | .id')
-utd show "$T2B_NEXT" --json | jq -e '.due_at == "2026-02-28T00:00:00Z"'
+T2B=$(cad add "Month end review" --due 2026-01-31 --recur "monthly 31" --json | jq -r '.id')
+cad complete "$T2B"
+T2B_NEXT=$(cad list --json | jq -r '.[] | select(.status=="pending" and .title=="Month end review") | .id')
+cad show "$T2B_NEXT" --json | jq -e '.due_at == "2026-02-28T00:00:00Z"'
 
 # --- Monthly on Nth Weekday ---
 
-T3=$(utd add "Monthly review" --due 2026-04-06 --recur "monthly first mon" --json | jq -r '.id')
-utd show "$T3" --json | jq -e '.recurrence.pattern.type == "monthly_on_nth_weekday"'
-utd complete "$T3"
-T3_NEXT=$(utd list --json | jq -r '.[] | select(.status=="pending" and .title=="Monthly review") | .id')
-utd show "$T3_NEXT" --json | jq -e '.due_at == "2026-05-04T00:00:00Z"'  # First Monday of May 2026
+T3=$(cad add "Monthly review" --due 2026-04-06 --recur "monthly first mon" --json | jq -r '.id')
+cad show "$T3" --json | jq -e '.recurrence.pattern.type == "monthly_on_nth_weekday"'
+cad complete "$T3"
+T3_NEXT=$(cad list --json | jq -r '.[] | select(.status=="pending" and .title=="Monthly review") | .id')
+cad show "$T3_NEXT" --json | jq -e '.due_at == "2026-05-04T00:00:00Z"'  # First Monday of May 2026
 
 # --- Yearly Lunar Date ---
 
 # 农历八月十五 in 2026 falls on a specific Gregorian date
-T4=$(utd add "中秋节" --due 2026-10-04 --recur "yearly lunar 8-15" --json | jq -r '.id')
-utd show "$T4" --json | jq -e '.recurrence.pattern.type == "yearly_lunar"'
-utd show "$T4" --json | jq -e '.recurrence.pattern.month == 8'
-utd show "$T4" --json | jq -e '.recurrence.pattern.day == 15'
+T4=$(cad add "中秋节" --due 2026-10-04 --recur "yearly lunar 8-15" --json | jq -r '.id')
+cad show "$T4" --json | jq -e '.recurrence.pattern.type == "yearly_lunar"'
+cad show "$T4" --json | jq -e '.recurrence.pattern.month == 8'
+cad show "$T4" --json | jq -e '.recurrence.pattern.day == 15'
 
 # Complete → next instance calculated via lunar calendar conversion for next year
-utd complete "$T4"
-T4_NEXT=$(utd list --json | jq -r '.[] | select(.status=="pending" and .title=="中秋节") | .id')
+cad complete "$T4"
+T4_NEXT=$(cad list --json | jq -r '.[] | select(.status=="pending" and .title=="中秋节") | .id')
 [ -n "$T4_NEXT" ]  # next year's instance exists
 # Due date is the Gregorian equivalent of lunar 8-15 in 2027
-utd show "$T4_NEXT" --json | jq -e '.due_at != null'
+cad show "$T4_NEXT" --json | jq -e '.due_at != null'
 
 # --- Virtual Projection with mixed patterns ---
 
-utd upcoming --from 2026-04-01 --to 2026-06-30 --json | jq -e 'length > 0'
+cad upcoming --from 2026-04-01 --to 2026-06-30 --json | jq -e 'length > 0'
 # Weekly pattern generates many projections
-utd upcoming --from 2026-04-01 --to 2026-04-30 --json \
+cad upcoming --from 2026-04-01 --to 2026-04-30 --json \
   | jq -e '[.[] | select(.title=="Gym")] | length >= 10'
 ```
 
@@ -376,48 +376,48 @@ utd upcoming --from 2026-04-01 --to 2026-04-30 --json \
 
 #### Deliverables
 
-1. `utd history` command with filters (task, group, action, date range)
-2. `utd stats` command with aggregations
-3. Per-task history in `utd show` output
+1. `cad history` command with filters (task, group, action, date range)
+2. `cad stats` command with aggregations
+3. Per-task history in `cad show` output
 
 #### Acceptance Criteria
 
 ```bash
 # Setup: create and operate on tasks
-T1=$(utd add "Task X" --group "Health" --due 2026-04-01 --json | jq -r '.id')
-utd complete "$T1"
-T2=$(utd add "Task Y" --group "Health" --due 2026-04-05 --json | jq -r '.id')
-utd postpone "$T2" --to 2026-04-10 --reason "busy"
-utd skip "$T2"
+T1=$(cad add "Task X" --group "Health" --due 2026-04-01 --json | jq -r '.id')
+cad complete "$T1"
+T2=$(cad add "Task Y" --group "Health" --due 2026-04-05 --json | jq -r '.id')
+cad postpone "$T2" --to 2026-04-10 --reason "busy"
+cad skip "$T2"
 
 # History shows all events
-utd history --json | jq -e 'length >= 4'  # created x2, completed, postponed, skipped
+cad history --json | jq -e 'length >= 4'  # created x2, completed, postponed, skipped
 
 # Filter by action
-utd history --action completed --json | jq -e 'length >= 1'
-utd history --action postponed --json | jq -e 'length >= 1'
+cad history --action completed --json | jq -e 'length >= 1'
+cad history --action postponed --json | jq -e 'length >= 1'
 
 # Filter by task
-utd history --task "$T2" --json | jq -e 'length >= 3'  # created, postponed, skipped
+cad history --task "$T2" --json | jq -e 'length >= 3'  # created, postponed, skipped
 
 # Filter by group
-utd history --group "Health" --json | jq -e 'length >= 4'
+cad history --group "Health" --json | jq -e 'length >= 4'
 
 # Filter by date range
-utd history --from 2026-04-01 --to 2026-04-30 --json | jq -e 'length >= 1'
+cad history --from 2026-04-01 --to 2026-04-30 --json | jq -e 'length >= 1'
 
 # Statistics
-STATS=$(utd stats --json)
+STATS=$(cad stats --json)
 echo "$STATS" | jq -e '.total_completed >= 1'
 echo "$STATS" | jq -e '.total_skipped >= 1'
 echo "$STATS" | jq -e '.total_postponed >= 1'
 echo "$STATS" | jq -e '.avg_postpone_duration_minutes > 0'
 
 # Stats filtered by group
-utd stats --group "Health" --json | jq -e '.total_completed >= 1'
+cad stats --group "Health" --json | jq -e '.total_completed >= 1'
 
 # Task show includes history
-utd show "$T2" --json | jq -e '.history | length >= 3'
+cad show "$T2" --json | jq -e '.history | length >= 3'
 ```
 
 ---
@@ -428,27 +428,27 @@ utd show "$T2" --json | jq -e '.history | length >= 3'
 
 #### Deliverables
 
-1. Template CRUD: `utd template create/show/list/delete`
-2. Template item management: `utd template add-item`
-3. Template activation: `utd template activate`
+1. Template CRUD: `cad template create/show/list/delete`
+2. Template item management: `cad template add-item`
+3. Template activation: `cad template activate`
 
 #### Acceptance Criteria
 
 ```bash
 # Create template
-TPL=$(utd template create "Annual Health Checkup" --group "Health" --json | jq -r '.id')
+TPL=$(cad template create "Annual Health Checkup" --group "Health" --json | jq -r '.id')
 
 # Add items with hierarchy and offsets
-ITEM_ROOT=$(utd template add-item "$TPL" "Annual Checkup" --offset 0 --json | jq -r '.id')
-ITEM_EYE=$(utd template add-item "$TPL" "Eye Exam" --parent-item "$ITEM_ROOT" --offset 0 --json | jq -r '.id')
-ITEM_DENTAL=$(utd template add-item "$TPL" "Dental" --parent-item "$ITEM_ROOT" --offset 14 --json | jq -r '.id')
-ITEM_BLOOD=$(utd template add-item "$TPL" "Blood Work" --parent-item "$ITEM_ROOT" --offset 30 --priority high --json | jq -r '.id')
+ITEM_ROOT=$(cad template add-item "$TPL" "Annual Checkup" --offset 0 --json | jq -r '.id')
+ITEM_EYE=$(cad template add-item "$TPL" "Eye Exam" --parent-item "$ITEM_ROOT" --offset 0 --json | jq -r '.id')
+ITEM_DENTAL=$(cad template add-item "$TPL" "Dental" --parent-item "$ITEM_ROOT" --offset 14 --json | jq -r '.id')
+ITEM_BLOOD=$(cad template add-item "$TPL" "Blood Work" --parent-item "$ITEM_ROOT" --offset 30 --priority high --json | jq -r '.id')
 
 # Show template structure
-utd template show "$TPL" --json | jq -e '.items | length == 4'
+cad template show "$TPL" --json | jq -e '.items | length == 4'
 
 # Activate template
-ACTIVATED=$(utd template activate "$TPL" --date 2026-05-01 --json)
+ACTIVATED=$(cad template activate "$TPL" --date 2026-05-01 --json)
 echo "$ACTIVATED" | jq -e 'length == 4'  # 4 tasks created
 
 # Verify due dates are offset correctly
@@ -458,7 +458,7 @@ echo "$ACTIVATED" | jq -e '.[] | select(.title=="Blood Work") | .due_at == "2026
 
 # Verify tree structure preserved
 ROOT_ID=$(echo "$ACTIVATED" | jq -r '.[] | select(.title=="Annual Checkup") | .id')
-utd tree "$ROOT_ID" --json | jq -e '.children | length == 3'
+cad tree "$ROOT_ID" --json | jq -e '.children | length == 3'
 
 # Verify group inherited
 echo "$ACTIVATED" | jq -e '.[0].group.name == "Health"'
@@ -467,11 +467,11 @@ echo "$ACTIVATED" | jq -e '.[0].group.name == "Health"'
 echo "$ACTIVATED" | jq -e '.[] | select(.title=="Blood Work") | .priority == "high"'
 
 # List templates
-utd template list --json | jq -e 'length >= 1'
+cad template list --json | jq -e 'length >= 1'
 
 # Delete template (does not affect activated tasks)
-utd template delete "$TPL" --yes
-utd show "$ROOT_ID" --json | jq -e '.title == "Annual Checkup"'
+cad template delete "$TPL" --yes
+cad show "$ROOT_ID" --json | jq -e '.title == "Annual Checkup"'
 ```
 
 ---
@@ -482,34 +482,34 @@ utd show "$ROOT_ID" --json | jq -e '.title == "Annual Checkup"'
 
 #### Deliverables
 
-1. `utd export json` and `utd export ical`
-2. `utd config set/get/list`
+1. `cad export json` and `cad export ical`
+2. `cad config set/get/list`
 3. Day boundary setting affects overdue calculations
 
 #### Acceptance Criteria
 
 ```bash
 # Config set/get
-utd config set day_start_hour 4
-utd config get day_start_hour --json | jq -e '.value == "4"'
-utd config list --json | jq -e '.day_start_hour == "4"'
+cad config set day_start_hour 4
+cad config get day_start_hour --json | jq -e '.value == "4"'
+cad config list --json | jq -e '.day_start_hour == "4"'
 
 # JSON export contains all data
-EXPORT=$(utd export json)
+EXPORT=$(cad export json)
 echo "$EXPORT" | jq -e '.tasks | length > 0'
 echo "$EXPORT" | jq -e '.groups | length > 0'
 echo "$EXPORT" | jq -e '.history | length > 0'
 echo "$EXPORT" | jq -e '.settings | length > 0'
 
 # Export to file
-utd export json --output /tmp/ultra-todo-backup.json
-[ -f /tmp/ultra-todo-backup.json ]
-jq -e '.tasks' /tmp/ultra-todo-backup.json > /dev/null
+cad export json --output /tmp/cadence-backup.json
+[ -f /tmp/cadence-backup.json ]
+jq -e '.tasks' /tmp/cadence-backup.json > /dev/null
 
 # iCal export is valid
-utd export ical --output /tmp/ultra-todo.ics
-grep -q "BEGIN:VCALENDAR" /tmp/ultra-todo.ics
-grep -q "BEGIN:VTODO" /tmp/ultra-todo.ics
+cad export ical --output /tmp/cadence.ics
+grep -q "BEGIN:VCALENDAR" /tmp/cadence.ics
+grep -q "BEGIN:VTODO" /tmp/cadence.ics
 ```
 
 ---
@@ -524,7 +524,7 @@ The TUI is primarily an **exploratory and design-validation exercise**. It serve
 
 #### Deliverables
 
-1. `ultra-todo-tui` crate added to Cargo workspace (depends on `ultra-todo-core`, `ratatui`, `crossterm`)
+1. `cadence-tui` crate added to Cargo workspace (depends on `cadence-core`, `ratatui`, `crossterm`)
 2. Event loop: raw terminal mode, render loop, keyboard input handling, graceful quit
 3. **List view**: scrollable task list with columns (title, due, priority, status, group), group color via ANSI
 4. Keyboard navigation: `j`/`k` or arrow keys to select, `Enter` to show detail, `q` to quit
@@ -575,7 +575,7 @@ The TUI is primarily an **exploratory and design-validation exercise**. It serve
 These milestones are deferred. They are listed here for planning purposes only. The GUI inherits keyboard shortcuts and view structure from Phase B (TUI).
 
 ### C1: Tauri Shell + List View
-- Add `ultra-todo-gui` crate to workspace
+- Add `cadence-gui` crate to workspace
 - Tauri commands wrapping core API
 - React + TypeScript frontend
 - Basic list view consuming same data

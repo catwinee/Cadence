@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use clap::Args;
-use ultra_todo_core::models::{CreateTaskInput, UpdateTaskInput};
-use ultra_todo_core::App;
+use cadence_core::models::{CreateTaskInput, UpdateTaskInput};
+use cadence_core::App;
 
 use crate::output;
 

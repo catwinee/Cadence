@@ -1,6 +1,6 @@
 # Agent Roles & Workflow
 
-This document defines the responsibilities of three agents collaborating on Ultra Todo, and the workflow between them. Any agent can be replaced mid-project due to context limits — this document is the continuity contract.
+This document defines the responsibilities of three agents collaborating on Cadence, and the workflow between them. Any agent can be replaced mid-project due to context limits — this document is the continuity contract.
 
 ## Agents
 
@@ -76,7 +76,7 @@ This ensures the review is against a clean, reproducible state. The main working
 - Implement each milestone as defined in `docs/04-milestones.md`, in order
 - Follow the architecture specified in `docs/03-architecture.md` (Cargo workspace, core/cli separation)
 - Follow the data model specified in `docs/02-data-model.md`
-- Write unit tests in `ultra-todo-core` for all service logic
+- Write unit tests in `cadence-core` for all service logic
 - Ensure every CLI command supports `--json` output (required for acceptance testing)
 - After completing a milestone, self-test using the acceptance criteria from `docs/04-milestones.md`
 - Fix issues raised by Review Agent's code review

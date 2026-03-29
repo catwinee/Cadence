@@ -22,7 +22,7 @@ use app::{ActiveView, InputMode, MessageKind, TuiApp};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let db_path = resolve_db_path();
 
-    let core = ultra_todo_core::App::new(&db_path)?;
+    let core = cadence_core::App::new(&db_path)?;
 
     enable_raw_mode()?;
     let mut stdout = io::stdout();
@@ -546,14 +546,14 @@ fn render_help_overlay(f: &mut ratatui::Frame, size: Rect) {
 }
 
 fn resolve_db_path() -> PathBuf {
-    if let Ok(path) = std::env::var("ULTRA_TODO_DB") {
+    if let Ok(path) = std::env::var("CADENCE_DB") {
         return PathBuf::from(path);
     }
 
     let data_dir = dirs::data_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("ultra-todo");
+        .join("cadence");
 
     std::fs::create_dir_all(&data_dir).ok();
-    data_dir.join("ultra-todo.db")
+    data_dir.join("cadence.db")
 }

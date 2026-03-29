@@ -1,6 +1,6 @@
 use clap::Args;
-use ultra_todo_core::models::TaskFilter;
-use ultra_todo_core::App;
+use cadence_core::models::TaskFilter;
+use cadence_core::App;
 
 use crate::output;
 

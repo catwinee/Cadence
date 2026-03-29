@@ -1,4 +1,4 @@
-# Ultra Todo — Personal Life Tracker
+# Cadence — Personal Life Tracker
 
 A CLI-first personal life tracker built in Rust, designed to manage recurring life events (health checkups, household chores, etc.) with full history tracking, postpone accountability, and flexible scheduling.
 
@@ -22,13 +22,13 @@ Steps 3-4 are critical: they contain transient state (in-progress work, blockers
 
 - **Unix principle**: do one thing well — manage *when* to do things, not *how*
 - **CLI → TUI → GUI**: three adapter phases, each validating design for the next
-- **Hexagonal architecture**: business logic lives in a shared Rust library (`ultra-todo-core`), adapters (CLI, TUI, GUI) are thin shells
+- **Hexagonal architecture**: business logic lives in a shared Rust library (`cadence-core`), adapters (CLI, TUI, GUI) are thin shells
 - Attachments, documents, and financial tracking are delegated to specialized tools
 - External references (URLs) connect tasks to other systems
 
-## What makes Ultra Todo different from Taskwarrior
+## What makes Cadence different from Taskwarrior
 
-| Capability | Taskwarrior | Ultra Todo |
+| Capability | Taskwarrior | Cadence |
 |------------|-------------|------------|
 | Postpone accountability | No tracking — just changes the due date | First-class: count, cumulative duration, reason, full history |
 | Skip vs Complete | No distinction | `skip` is a separate operation with its own semantics |
@@ -62,18 +62,18 @@ Steps 3-4 are critical: they contain transient state (in-progress work, blockers
 
 ```
 Phase A: CLI Application (current focus)
-  └── Cargo workspace: ultra-todo-core (library) + ultra-todo-cli (binary)
+  └── Cargo workspace: cadence-core (library) + cadence-cli (binary)
   └── All business logic, fully testable via command line
 
 Phase B: TUI Application (next, exploratory)
-  └── Add ultra-todo-tui crate (ratatui + crossterm)
+  └── Add cadence-tui crate (ratatui + crossterm)
   └── Functional wireframe: week/month/day/list views in terminal
   └── Validates view design + keyboard shortcuts for Phase C
   └── Outputs interaction design doc; expected to be superseded by GUI
 
 Phase C: GUI Application (future)
-  └── Add ultra-todo-gui crate (Tauri + React)
-  └── Tauri commands = thin wrappers calling ultra-todo-core
+  └── Add cadence-gui crate (Tauri + React)
+  └── Tauri commands = thin wrappers calling cadence-core
   └── Calendar views, system tray, macOS notifications
   └── Inherits keyboard shortcuts and view design from Phase B
 ```

@@ -1,6 +1,6 @@
 use clap::{Args, Subcommand};
-use ultra_todo_core::models::{CreateGroupInput, UpdateGroupInput};
-use ultra_todo_core::App;
+use cadence_core::models::{CreateGroupInput, UpdateGroupInput};
+use cadence_core::App;
 
 use crate::output;
 
@@ -102,7 +102,7 @@ pub fn cmd_group(
         GroupCommand::Delete(args) => {
             let id = app.resolve_group_id(&args.id)?;
             if !args.yes {
-                return Err(ultra_todo_core::error::AppError::Validation(
+                return Err(cadence_core::error::AppError::Validation(
                     "This will move tasks to Ungrouped and delete the group. Use --yes to confirm."
                         .into(),
                 )

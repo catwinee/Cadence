@@ -4,21 +4,21 @@
 
 The project follows a **Hexagonal Architecture** (Ports and Adapters) with three adapter phases:
 
-1. **`ultra-todo-core`** — Rust library crate containing all business logic, data access, and models. No I/O assumptions (no CLI formatting, no TUI/GUI framework dependencies).
-2. **`ultra-todo-cli`** — (Phase A) Rust binary crate. Thin adapter that parses CLI args (via `clap`) and calls core functions. First consumer of core.
-3. **`ultra-todo-tui`** — (Phase B) Rust binary crate. Terminal user interface via `ratatui` + `crossterm`. Primarily exploratory: validates view design and keyboard shortcuts for Phase C. Usable as a terminal interface but expected to be superseded by the GUI.
-4. **`ultra-todo-gui`** — (Phase C, future) Tauri application. Thin adapter that exposes core functions as Tauri commands. Third consumer of core.
+1. **`cadence-core`** — Rust library crate containing all business logic, data access, and models. No I/O assumptions (no CLI formatting, no TUI/GUI framework dependencies).
+2. **`cadence-cli`** — (Phase A) Rust binary crate. Thin adapter that parses CLI args (via `clap`) and calls core functions. First consumer of core.
+3. **`cadence-tui`** — (Phase B) Rust binary crate. Terminal user interface via `ratatui` + `crossterm`. Primarily exploratory: validates view design and keyboard shortcuts for Phase C. Usable as a terminal interface but expected to be superseded by the GUI.
+4. **`cadence-gui`** — (Phase C, future) Tauri application. Thin adapter that exposes core functions as Tauri commands. Third consumer of core.
 
-Layering: all three adapters depend on `ultra-todo-core` (Rust library: services, models, repository, migrations). Core owns the SQLite DB connection.
+Layering: all three adapters depend on `cadence-core` (Rust library: services, models, repository, migrations). Core owns the SQLite DB connection.
 
 ## Cargo Workspace Layout
 
 ```
-ultra-todo/
+cadence/
 ├── Cargo.toml                    # Workspace root
 ├── docs/                         # Project documentation
 ├── crates/
-│   ├── ultra-todo-core/          # Library crate
+│   ├── cadence-core/          # Library crate
 │   │   ├── Cargo.toml
 │   │   └── src/
 │   │       ├── lib.rs            # Public API re-exports
@@ -51,8 +51,8 @@ ultra-todo/
 │   │       ├── migrations.rs     # Migration runner
 │   │       └── error.rs          # Error types
 │   │
-│   ├── ultra-todo-cli/           # Binary crate (Phase A)
-│   │   ├── Cargo.toml            # Depends on ultra-todo-core, clap, colored
+│   ├── cadence-cli/           # Binary crate (Phase A)
+│   │   ├── Cargo.toml            # Depends on cadence-core, clap, colored
 │   │   └── src/
 │   │       ├── main.rs           # Entry point, clap setup
 │   │       ├── commands/
@@ -68,8 +68,8 @@ ultra-todo/
 │   │       │   └── undo.rs       # undo
 │   │       └── output.rs         # Formatting: table, tree, colorized, --json
 │   │
-│   └── ultra-todo-tui/           # Binary crate (Phase B)
-│       ├── Cargo.toml            # Depends on ultra-todo-core, ratatui, crossterm
+│   └── cadence-tui/           # Binary crate (Phase B)
+│       ├── Cargo.toml            # Depends on cadence-core, ratatui, crossterm
 │       └── src/
 │           ├── main.rs           # Entry point, event loop
 │           ├── app.rs            # TUI application state, view routing
@@ -215,13 +215,13 @@ Every command supports two output modes:
 
 ```bash
 # Human-readable
-$ utd list --group Health
+$ cad list --group Health
  ID       Title              Due         Priority  Status    Postponed
  a1b2c3   Annual Eye Exam    2026-04-15  medium    [OVERDUE] 2x (+14d)
  d4e5f6   Blood Work         2026-04-20  high      pending   —
 
 # Machine-readable
-$ utd list --group Health --json
+$ cad list --group Health --json
 [{"id":"a1b2c3","title":"Annual Eye Exam","due_at":"2026-04-15T00:00:00Z","status":"pending","is_overdue":true,...}]
 ```
 
@@ -242,11 +242,11 @@ $ utd list --group Health --json
 
 ### Data Location
 
-Default: `~/.local/share/ultra-todo/ultra-todo.db` (XDG Base Directory Specification)
+Default: `~/.local/share/cadence/cadence.db` (XDG Base Directory Specification)
 
 Overridable via:
 - `--db <path>` CLI flag
-- `ULTRA_TODO_DB` environment variable
+- `CADENCE_DB` environment variable
 
 ## Testing Strategy
 
@@ -269,14 +269,14 @@ mod tests {
 
 ### Integration Tests (CLI)
 
-Shell scripts or Rust integration tests that invoke the `utd` binary and verify JSON output:
+Shell scripts or Rust integration tests that invoke the `cad` binary and verify JSON output:
 
 ```bash
 # Create a task, verify it appears in list
-TASK_ID=$(utd add "Test task" --due 2026-04-15 --json | jq -r '.id')
-utd show "$TASK_ID" --json | jq -e '.title == "Test task"'
-utd complete "$TASK_ID"
-utd show "$TASK_ID" --json | jq -e '.status == "completed"'
+TASK_ID=$(cad add "Test task" --due 2026-04-15 --json | jq -r '.id')
+cad show "$TASK_ID" --json | jq -e '.title == "Test task"'
+cad complete "$TASK_ID"
+cad show "$TASK_ID" --json | jq -e '.status == "completed"'
 ```
 
 The `--json` flag on every command is critical for automated acceptance testing.
@@ -330,7 +330,7 @@ These are explicit requirements. Review Agent uses them as a checklist; Code Age
 |-------|------|
 | **Repo** (`repo/*.rs`) | Pure data access — SQL queries, row mapping. No business logic, no validation. |
 | **Service / App** (`lib.rs`, `services/*.rs`) | Business logic only. No raw SQL, no `rusqlite` types in signatures. Calls repo methods. |
-| **CLI** (`ultra-todo-cli/src/`) | Arg parsing + output formatting only. No business logic. Calls `App` methods. |
+| **CLI** (`cadence-cli/src/`) | Arg parsing + output formatting only. No business logic. Calls `App` methods. |
 
 ### JSON Output
 
@@ -379,7 +379,7 @@ Phase B produces a **keyboard shortcut reference** and **view layout spec** (com
 
 ## Future: GUI Phase Architecture (Phase C)
 
-When the GUI phase begins, add `crates/ultra-todo-gui/`:
+When the GUI phase begins, add `crates/cadence-gui/`:
 
 ```rust
 // Tauri command = one-line wrapper around core
@@ -397,4 +397,4 @@ The GUI phase adds:
 - **macOS notifications** via Tauri notification API
 - **Tailwind CSS** for styling
 
-The GUI inherits keyboard shortcuts and view structure from Phase B (TUI). None of this requires changes to `ultra-todo-core`. The core library's API is the stable contract between all three adapters.
+The GUI inherits keyboard shortcuts and view structure from Phase B (TUI). None of this requires changes to `cadence-core`. The core library's API is the stable contract between all three adapters.

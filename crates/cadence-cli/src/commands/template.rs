@@ -1,6 +1,6 @@
 use clap::{Args, Subcommand};
-use ultra_todo_core::models::{AddTemplateItemInput, CreateTemplateInput};
-use ultra_todo_core::App;
+use cadence_core::models::{AddTemplateItemInput, CreateTemplateInput};
+use cadence_core::App;
 
 use crate::output;
 
@@ -144,7 +144,7 @@ pub fn cmd_template(
         TemplateCommand::Delete(args) => {
             let id = app.resolve_template_id(&args.id)?;
             if !args.yes {
-                return Err(ultra_todo_core::error::AppError::Validation(
+                return Err(cadence_core::error::AppError::Validation(
                     "This will permanently delete the template. Use --yes to confirm.".into(),
                 )
                 .into());

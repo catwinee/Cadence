@@ -2,27 +2,27 @@ use assert_cmd::Command;
 use serde_json::Value;
 use tempfile::NamedTempFile;
 
-fn utd(db: &str) -> Command {
-    let mut cmd = Command::cargo_bin("utd").unwrap();
+fn cad(db: &str) -> Command {
+    let mut cmd = Command::cargo_bin("cad").unwrap();
     cmd.arg("--db").arg(db).arg("--json");
     cmd
 }
 
 fn run_ok(db: &str, args: &[&str]) -> Value {
-    let output = utd(db)
+    let output = cad(db)
         .args(args)
         .output()
-        .expect("failed to run utd");
-    assert!(output.status.success(), "utd {args:?} failed: {}", String::from_utf8_lossy(&output.stdout));
+        .expect("failed to run cad");
+    assert!(output.status.success(), "cad {args:?} failed: {}", String::from_utf8_lossy(&output.stdout));
     serde_json::from_slice(&output.stdout).expect("invalid JSON output")
 }
 
 fn run_err(db: &str, args: &[&str]) -> Value {
-    let output = utd(db)
+    let output = cad(db)
         .args(args)
         .output()
-        .expect("failed to run utd");
-    assert!(!output.status.success(), "expected failure for utd {args:?}");
+        .expect("failed to run cad");
+    assert!(!output.status.success(), "expected failure for cad {args:?}");
     serde_json::from_slice(&output.stdout).expect("invalid JSON error output")
 }
 
@@ -857,7 +857,7 @@ fn export_json_to_file() {
     let tmp = tempfile::NamedTempFile::new().unwrap();
     let path = tmp.path().to_str().unwrap().to_string();
 
-    utd(&db)
+    cad(&db)
         .args(["export", "json", "--output", &path])
         .assert()
         .success();
@@ -872,7 +872,7 @@ fn export_ical_valid_format() {
     let (_f, db) = fresh_db();
     run_ok(&db, &["add", "ICal Task", "--due", "2026-05-01"]);
 
-    let output = utd(&db)
+    let output = cad(&db)
         .args(["export", "ical"])
         .output()
         .unwrap();
@@ -891,7 +891,7 @@ fn export_ical_to_file() {
     let tmp = tempfile::NamedTempFile::new().unwrap();
     let path = tmp.path().to_str().unwrap().to_string();
 
-    utd(&db)
+    cad(&db)
         .args(["export", "ical", "--output", &path])
         .assert()
         .success();

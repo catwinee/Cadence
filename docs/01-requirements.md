@@ -2,15 +2,15 @@
 
 ## 1. Overview
 
-Ultra Todo is a personal life tracker for managing recurring and one-off life events. It focuses purely on **temporal task management** — tracking what needs to be done and when, with full history of completions, postponements, and skips.
+Cadence is a personal life tracker for managing recurring and one-off life events. It focuses purely on **temporal task management** — tracking what needs to be done and when, with full history of completions, postponements, and skips.
 
-It is **not** a document manager, financial tracker, or collaboration tool. External tools handle those concerns; Ultra Todo links to them via URL references.
+It is **not** a document manager, financial tracker, or collaboration tool. External tools handle those concerns; Cadence links to them via URL references.
 
 ### 1.1 Development Strategy
 
 The project follows a **three-phase adapter strategy** over a shared core library:
 
-- **Phase A (CLI)**: A complete command-line application. All business logic lives in a shared Rust core library (`ultra-todo-core`), with a CLI binary (`ultra-todo-cli`) as the first adapter. All acceptance testing is automated via CLI commands.
+- **Phase A (CLI)**: A complete command-line application. All business logic lives in a shared Rust core library (`cadence-core`), with a CLI binary (`cadence-cli`) as the first adapter. All acceptance testing is automated via CLI commands.
 - **Phase B (TUI)**: A terminal user interface built with `ratatui` + `crossterm`. Primarily an **exploratory and design-validation exercise**: serves as a functional wireframe that validates information architecture, view layouts, and keyboard shortcuts before committing to the GUI. Provides a usable keyboard-driven interface with calendar views, though it is expected to be superseded by the GUI in Phase C.
 - **Phase C (GUI)**: A desktop GUI application built with Tauri + React, consuming the same core library. Adds mouse interaction, system tray, macOS notifications, and drag-and-drop. Inherits keyboard shortcuts and view design from Phase B.
 
@@ -65,18 +65,18 @@ Four stored states:
 
 #### Computed Display Status
 
-- **overdue**: any `pending` task whose `due_at < now` (adjusted for `day_start_hour` setting). This is **not stored in the database** — it is computed at query time. In listings and `utd show`, overdue tasks display with an `[OVERDUE]` marker.
+- **overdue**: any `pending` task whose `due_at < now` (adjusted for `day_start_hour` setting). This is **not stored in the database** — it is computed at query time. In listings and `cad show`, overdue tasks display with an `[OVERDUE]` marker.
 
 This lazy evaluation approach is chosen because the CLI has no background process to eagerly update statuses. Every CLI invocation computes the effective display status from `(stored_status, due_at, now)`.
 
 #### State Transitions
 
-- **pending → completed**: user runs `utd complete`
-- **pending → skipped**: user runs `utd skip` (recurring tasks only)
-- **pending → cancelled**: user runs `utd cancel`
+- **pending → completed**: user runs `cad complete`
+- **pending → skipped**: user runs `cad skip` (recurring tasks only)
+- **pending → cancelled**: user runs `cad cancel`
 - **postpone**: not a state change — modifies `due_at` and logs a postpone record; task remains `pending`
 
-Terminal states (`completed`, `skipped`, `cancelled`) cannot be transitioned out of, except via `utd undo`.
+Terminal states (`completed`, `skipped`, `cancelled`) cannot be transitioned out of, except via `cad undo`.
 
 #### Phase C Note
 
@@ -196,9 +196,9 @@ All commands that accept a task, group, or template `<id>` support **prefix matc
 
 Examples:
 ```
-utd show 550e8400-e29b-41d4-a716-446655440000   # full UUID — always works
-utd show 550e                                     # prefix — works if unique
-utd show 5                                        # too short / ambiguous → error
+cad show 550e8400-e29b-41d4-a716-446655440000   # full UUID — always works
+cad show 550e                                     # prefix — works if unique
+cad show 5                                        # too short / ambiguous → error
 ```
 
 The `AMBIGUOUS_ID` error code is added to the standard error codes (§4.9.2).
@@ -206,7 +206,7 @@ The `AMBIGUOUS_ID` error code is added to the standard error codes (§4.9.2).
 ### 4.1 Task Commands
 
 ```
-utd add <title> [options]          Create a task
+cad add <title> [options]          Create a task
   --due <date>                     Due date (ISO 8601 or YYYY-MM-DD)
   --priority <p>                   none | low | medium | high | urgent
   --group <name>                   Assign to a group
@@ -218,24 +218,24 @@ utd add <title> [options]          Create a task
   --recur <pattern>                Recurrence pattern (see §3.1 and §4.5 for syntax)
   --anchor <fixed|floating>        Anchor mode (only for simple interval; see §3.2)
   --lunar-leap                     Lunar date refers to a leap month (see §3.1)
-utd edit <id> [options]            Edit a task's fields (same options as add)
-utd show <id>                      Show full task detail including history
-utd complete <id>                  Mark task as completed
-utd skip <id>                      Skip this instance (recurring tasks)
-utd cancel <id>                    Soft-delete: set status to cancelled (preserves history)
-utd delete <id>                    Hard-delete: permanently remove from DB (for data hygiene)
-utd postpone <id> --to <date> [--reason <text>]
-utd undo                           Undo the last operation
+cad edit <id> [options]            Edit a task's fields (same options as add)
+cad show <id>                      Show full task detail including history
+cad complete <id>                  Mark task as completed
+cad skip <id>                      Skip this instance (recurring tasks)
+cad cancel <id>                    Soft-delete: set status to cancelled (preserves history)
+cad delete <id>                    Hard-delete: permanently remove from DB (for data hygiene)
+cad postpone <id> --to <date> [--reason <text>]
+cad undo                           Undo the last operation
 ```
 
 **`cancel` vs `delete`**: These are distinct operations.
-- **`cancel`** sets `status = 'cancelled'`. The task remains in the database and its history is preserved. Use for tasks you've decided not to do. Visible in `utd list --all` and `utd history`. This is the normal way to dismiss a task.
+- **`cancel`** sets `status = 'cancelled'`. The task remains in the database and its history is preserved. Use for tasks you've decided not to do. Visible in `cad list --all` and `cad history`. This is the normal way to dismiss a task.
 - **`delete`** permanently removes the task and its children (`ON DELETE CASCADE`) from the database. History entries for the task are also removed. Use only for erroneous entries, test data, or duplicates. Requires `--yes` confirmation if the task has children.
 
 ### 4.2 List & Filter Commands
 
 ```
-utd list [options]                 List tasks (default: active + overdue)
+cad list [options]                 List tasks (default: active + overdue)
   --status <s>                     Filter by status
   --group <name>                   Filter by group
   --tag <tag>                      Filter by tag
@@ -251,29 +251,29 @@ utd list [options]                 List tasks (default: active + overdue)
 ### 4.3 Subtask Commands
 
 ```
-utd add <title> --parent <id>      Create a subtask
-utd tree <id>                      Show subtask tree for a task
+cad add <title> --parent <id>      Create a subtask
+cad tree <id>                      Show subtask tree for a task
 ```
 
 ### 4.4 Group Commands
 
 ```
-utd group add <name> --color <hex>
-utd group list
-utd group edit <id> [--name <n>] [--color <hex>]
-utd group delete <id>
+cad group add <name> --color <hex>
+cad group list
+cad group edit <id> [--name <n>] [--color <hex>]
+cad group delete <id>
 ```
 
 ### 4.5 Recurrence Commands
 
 ```
-utd add <title> --recur <pattern> --anchor <fixed|floating> [--lunar-leap]
-    Simple:       utd add "换床单" --due 2026-04-12 --recur "2 weeks" --anchor floating
-    Weekly days:  utd add "健身" --due 2026-04-14 --recur "weekly mon,wed,fri"
-    Monthly day:  utd add "发工资" --due 2026-04-15 --recur "monthly 15"
-    Monthly nth:  utd add "月度回顾" --due 2026-04-07 --recur "monthly first mon"
-    Lunar yearly: utd add "妈妈生日" --due 2026-09-27 --recur "yearly lunar 8-15"
-utd upcoming --from <date> --to <date>
+cad add <title> --recur <pattern> --anchor <fixed|floating> [--lunar-leap]
+    Simple:       cad add "换床单" --due 2026-04-12 --recur "2 weeks" --anchor floating
+    Weekly days:  cad add "健身" --due 2026-04-14 --recur "weekly mon,wed,fri"
+    Monthly day:  cad add "发工资" --due 2026-04-15 --recur "monthly 15"
+    Monthly nth:  cad add "月度回顾" --due 2026-04-07 --recur "monthly first mon"
+    Lunar yearly: cad add "妈妈生日" --due 2026-09-27 --recur "yearly lunar 8-15"
+cad upcoming --from <date> --to <date>
     Show real + projected recurring tasks in a date range
 ```
 
@@ -282,30 +282,30 @@ Note: `--anchor` is only meaningful for Simple Interval patterns. Calendar-patte
 ### 4.6 Template Commands
 
 ```
-utd template create <name> [--group <name>]
-utd template add-item <template-id> <title> [--parent-item <id>] [--offset <days>] [--priority <p>]
-utd template list
-utd template show <id>
-utd template activate <id> --date <date>
-utd template delete <id>
+cad template create <name> [--group <name>]
+cad template add-item <template-id> <title> [--parent-item <id>] [--offset <days>] [--priority <p>]
+cad template list
+cad template show <id>
+cad template activate <id> --date <date>
+cad template delete <id>
 ```
 
 ### 4.7 History & Statistics Commands
 
 ```
-utd history [--task <id>] [--group <name>] [--action <type>] [--from <date>] [--to <date>]
-utd stats [--group <name>] [--from <date>] [--to <date>]
+cad history [--task <id>] [--group <name>] [--action <type>] [--from <date>] [--to <date>]
+cad stats [--group <name>] [--from <date>] [--to <date>]
     Shows: completion rate, postpone count/avg duration, per-group breakdown
 ```
 
 ### 4.8 Data & Config Commands
 
 ```
-utd export json [--output <path>]
-utd export ical [--output <path>]
-utd config set <key> <value>
-utd config get <key>
-utd config list
+cad export json [--output <path>]
+cad export ical [--output <path>]
+cad config set <key> <value>
+cad config get <key>
+cad config list
 ```
 
 ### 4.9 Output Formatting
@@ -318,7 +318,7 @@ utd config list
 
 All `--json` output MUST be valid JSON on every code path, including errors. This is the contract that acceptance tests depend on.
 
-**Task object** (returned by `utd add`, `utd show`, `utd edit`, `utd complete`, `utd cancel`, `utd postpone`; array of these for `utd list`):
+**Task object** (returned by `cad add`, `cad show`, `cad edit`, `cad complete`, `cad cancel`, `cad postpone`; array of these for `cad list`):
 
 ```json
 {
@@ -365,7 +365,7 @@ Key conventions:
 - Optional fields absent from the object use `null` (or are omitted via `skip_serializing_if`)
 - `is_overdue` is computed at query time; never stored
 
-**TaskGroup object** (returned by `utd group add`, `utd group edit`; array for `utd group list`):
+**TaskGroup object** (returned by `cad group add`, `cad group edit`; array for `cad group list`):
 
 ```json
 {
@@ -379,7 +379,7 @@ Key conventions:
 }
 ```
 
-**DeleteResult object** (returned by `utd delete`):
+**DeleteResult object** (returned by `cad delete`):
 
 ```json
 {
@@ -389,7 +389,7 @@ Key conventions:
 }
 ```
 
-**Settings** — `utd config list` returns a flat object: `{"day_start_hour": "0", ...}`. `utd config get` returns the value as a plain JSON string.
+**Settings** — `cad config list` returns a flat object: `{"day_start_hour": "0", ...}`. `cad config get` returns the value as a plain JSON string.
 
 #### 4.9.2 JSON Error Format
 
@@ -410,8 +410,8 @@ Standard error codes:
 | `AMBIGUOUS_ID` | ID prefix matches multiple entities |
 | `VALIDATION` | Invalid input (bad priority, missing required field, invalid date format) |
 | `ALREADY_COMPLETED` | Attempting to complete/skip/cancel a task in a terminal state |
-| `DELETE_REQUIRES_CONFIRM` | `utd delete` on a task with children, without `--yes` |
-| `NOTHING_TO_UNDO` | `utd undo` with no undoable operation |
+| `DELETE_REQUIRES_CONFIRM` | `cad delete` on a task with children, without `--yes` |
+| `NOTHING_TO_UNDO` | `cad undo` with no undoable operation |
 | `DATABASE` | SQLite error (should be rare) |
 | `INTERNAL` | Unexpected error |
 
@@ -430,7 +430,7 @@ All views shared between TUI and GUI are defined here. The GUI (Phase C) renders
 - **Week view** (primary): 7-day grid, tasks on due dates, overdue floats to today. Group colors rendered via terminal ANSI colors.
 - **Month view**: calendar grid showing task counts/indicators per day. Navigate into a day to see details.
 - **Day view**: single-day detailed task list with full task info.
-- **List view**: filterable, sortable task list (equivalent to `utd list` but navigable with keyboard).
+- **List view**: filterable, sortable task list (equivalent to `cad list` but navigable with keyboard).
 
 ### 5.2 Keyboard Navigation (B)
 
@@ -440,7 +440,7 @@ The TUI defines the canonical keyboard shortcut set. The GUI (Phase C) inherits 
 - **Navigation**: arrow keys / `h`/`j`/`k`/`l` to move between days and tasks
 - **Actions on selected task**: `c` complete / `s` skip / `p` postpone / `x` cancel / `d` delete / `e` edit / `Enter` show detail
 - **Global**: `/` search/filter, `?` help, `q` quit
-- **Undo**: `u` (equivalent to `utd undo`)
+- **Undo**: `u` (equivalent to `cad undo`)
 
 The exact bindings are finalized during Phase B implementation. The above are initial proposals.
 
@@ -482,11 +482,11 @@ Core behavior (applies to all phases):
 - A task is **overdue** when `status == "pending"` and `due_at < now` (adjusted for `day_start_hour`)
 - Overdue is a **computed display property**, not a stored status (see §2.4)
 - Overdue tasks sort to the top in all listings
-- Batch processing: `utd list --overdue` shows all overdue tasks; batch skip/postpone via scripting or TUI
+- Batch processing: `cad list --overdue` shows all overdue tasks; batch skip/postpone via scripting or TUI
 
 CLI-specific (A):
-- `utd list` always shows overdue tasks first with a red `[OVERDUE]` marker
-- `utd list --overdue` filters to overdue only
+- `cad list` always shows overdue tasks first with a red `[OVERDUE]` marker
+- `cad list --overdue` filters to overdue only
 
 TUI + GUI (Phase B+C):
 - Overdue tasks float to today in calendar views (see §5.3)
@@ -494,7 +494,7 @@ TUI + GUI (Phase B+C):
 
 ## 8. Undo (A)
 
-- `utd undo` reverts the last reversible operation (complete, skip, cancel, postpone)
+- `cad undo` reverts the last reversible operation (complete, skip, cancel, postpone)
 - **`delete` is NOT undoable** — it hard-removes data from the DB. The CLI warns before executing.
 - Only the single most recent operation is undoable (not a full undo stack)
 - Undo restores the task's previous state and removes the corresponding history entry
@@ -503,7 +503,7 @@ TUI + GUI (Phase B+C):
 ## 9. Task Templates (A)
 
 - A template defines a **tree of task items** with relative properties
-- Manually triggered: `utd template activate <id> --date <date>`
+- Manually triggered: `cad template activate <id> --date <date>`
 - Each template item can specify:
   - Title, description, priority, tags, notes, custom fields
   - Relative due date offset (e.g. "+0 days", "+7 days" from activation date)
@@ -527,16 +527,16 @@ Stored in the `settings` table as key-value pairs.
 | Key | Default | Phase | Description |
 |-----|---------|-------|-------------|
 | `day_start_hour` | `0` | A | Hour (0-6) at which a new "day" begins |
-| `default_list_sort` | `"due"` | A | Default sort field for `utd list` |
+| `default_list_sort` | `"due"` | A | Default sort field for `cad list` |
 | `default_view` | `"week"` | B+C | Default view on launch: `week` \| `month` \| `day` \| `list` |
 | `notification_enabled` | `true` | C | Master notification toggle |
 | `notification_advance_minutes` | `60` | C | How far in advance to send notification |
 
 Managed via:
 ```
-utd config set day_start_hour 4
-utd config get day_start_hour
-utd config list
+cad config set day_start_hour 4
+cad config get day_start_hour
+cad config list
 ```
 
 ## 11. Data Management (A)
@@ -544,15 +544,15 @@ utd config list
 ### 11.1 Storage
 - Local SQLite database
 - Single file, portable
-- Default location: `~/.local/share/ultra-todo/ultra-todo.db` (XDG compliant)
+- Default location: `~/.local/share/cadence/cadence.db` (XDG compliant)
 
 ### 11.2 Export
-- **JSON**: `utd export json` — full data export for backup and migration. This is the **user-required** export format (user asked for "standard format" backup).
-- **iCal (.ics)**: `utd export ical` — tasks mapped to VTODO entries for calendar import. This is a **Spec Agent recommendation** accepted by the user as a nice-to-have; lower priority than JSON.
+- **JSON**: `cad export json` — full data export for backup and migration. This is the **user-required** export format (user asked for "standard format" backup).
+- **iCal (.ics)**: `cad export ical` — tasks mapped to VTODO entries for calendar import. This is a **Spec Agent recommendation** accepted by the user as a nice-to-have; lower priority than JSON.
 
 ### 11.3 Backup
 - SQLite file can be directly copied for backup
-- `utd export json` produces a complete snapshot at any time
+- `cad export json` produces a complete snapshot at any time
 
 ## 12. Non-Goals (Explicitly Out of Scope)
 

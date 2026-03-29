@@ -2,12 +2,12 @@
 
 ## Overview
 
-All data is stored in a single SQLite database file. This schema is defined in `ultra-todo-core` and shared by all adapter phases (CLI, TUI, GUI).
+All data is stored in a single SQLite database file. This schema is defined in `cadence-core` and shared by all adapter phases (CLI, TUI, GUI).
 
 - **Primary keys**: UUIDs stored as TEXT for portability
 - **Timestamps**: ISO 8601 strings in UTC
-- **Default location**: `~/.local/share/ultra-todo/ultra-todo.db` (XDG compliant)
-- **Override**: `--db <path>` CLI flag or `ULTRA_TODO_DB` environment variable
+- **Default location**: `~/.local/share/cadence/cadence.db` (XDG compliant)
+- **Override**: `--db <path>` CLI flag or `CADENCE_DB` environment variable
 
 ## Entity Relationships
 
@@ -205,7 +205,7 @@ Application settings as key-value pairs.
 | Key | Default | Phase | Description |
 |-----|---------|-------|-------------|
 | `day_start_hour` | `0` | A | Hour (0-6) at which a new "day" begins (affects overdue computation) |
-| `default_list_sort` | `"due"` | A | Default sort field for `utd list` |
+| `default_list_sort` | `"due"` | A | Default sort field for `cad list` |
 | `default_view` | `"week"` | B+C | Default view on launch: `week` \| `month` \| `day` \| `list` |
 | `notification_enabled` | `true` | C | Master notification toggle |
 | `notification_advance_minutes` | `60` | C | How far in advance to send notification |
@@ -230,8 +230,8 @@ Custom fields use a JSON column (`custom_fields TEXT`) rather than an EAV (Entit
 
 Two distinct operations exist:
 
-- **Cancel** (`utd cancel`): Sets `status = 'cancelled'`. Task stays in the database. History is preserved. This is the **default way to dismiss a task** — it shows up in `utd list --all` and `utd history`.
-- **Delete** (`utd delete`): Hard-removes the task row from the database. `ON DELETE CASCADE` removes children and associated `postpone_records` and `task_history` entries. This is a **destructive escape hatch** for removing test data, duplicates, or mistakes. Not reversible via `utd undo`.
+- **Cancel** (`cad cancel`): Sets `status = 'cancelled'`. Task stays in the database. History is preserved. This is the **default way to dismiss a task** — it shows up in `cad list --all` and `cad history`.
+- **Delete** (`cad delete`): Hard-removes the task row from the database. `ON DELETE CASCADE` removes children and associated `postpone_records` and `task_history` entries. This is a **destructive escape hatch** for removing test data, duplicates, or mistakes. Not reversible via `cad undo`.
 
 In normal usage, tasks should be cancelled, not deleted. Delete is reserved for data hygiene.
 
