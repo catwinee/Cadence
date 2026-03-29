@@ -32,6 +32,30 @@ impl App {
         chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
     }
 
+    // ── ID Prefix Resolution ─────────────────────────────────────────
+
+    pub fn resolve_task_id(&self, prefix: &str) -> Result<String> {
+        let ids = repo::task_repo::find_ids_by_prefix(&self.conn, prefix)?;
+        match ids.len() {
+            0 => Err(AppError::NotFound(format!("No task matching prefix '{prefix}'"))),
+            1 => Ok(ids.into_iter().next().expect("checked len")),
+            n => Err(AppError::AmbiguousId(format!(
+                "Prefix '{prefix}' matches {n} tasks"
+            ))),
+        }
+    }
+
+    pub fn resolve_group_id(&self, prefix: &str) -> Result<String> {
+        let ids = repo::group_repo::find_ids_by_prefix(&self.conn, prefix)?;
+        match ids.len() {
+            0 => Err(AppError::NotFound(format!("No group matching prefix '{prefix}'"))),
+            1 => Ok(ids.into_iter().next().expect("checked len")),
+            n => Err(AppError::AmbiguousId(format!(
+                "Prefix '{prefix}' matches {n} groups"
+            ))),
+        }
+    }
+
     // ── Task CRUD ────────────────────────────────────────────────────
 
     pub fn create_task(&self, input: CreateTaskInput) -> Result<Task> {
@@ -44,12 +68,17 @@ impl App {
         let priority = input.priority.as_deref().unwrap_or("none");
         validate_priority(priority)?;
 
-        let group_id = match &input.group_name {
-            Some(name) => {
+        let group_id = match (&input.group_name, &input.parent_id) {
+            (Some(name), _) => {
                 let g = repo::group_repo::get_by_name(&self.conn, name)?;
                 Some(g.id)
             }
-            None => {
+            (None, Some(parent_id)) => {
+                let now = self.now_str();
+                let parent = repo::task_repo::get_by_id(&self.conn, parent_id, &now)?;
+                parent.group.map(|g| g.id)
+            }
+            (None, None) => {
                 let g = repo::group_repo::get_by_name(&self.conn, "Ungrouped")?;
                 Some(g.id)
             }
@@ -161,7 +190,12 @@ impl App {
         repo::task_repo::get_by_id(&self.conn, id, &now)
     }
 
-    pub fn delete_task(&self, id: &str) -> Result<DeleteResult> {
+    pub fn delete_task(&self, id: &str, force: bool) -> Result<DeleteResult> {
+        if !force && repo::task_repo::has_children(&self.conn, id)? {
+            return Err(AppError::DeleteRequiresConfirm(
+                "Task has subtasks. Use --yes to confirm cascading delete.".into(),
+            ));
+        }
         let (del_id, title) = repo::task_repo::delete(&self.conn, id)?;
         Ok(DeleteResult {
             id: del_id,
@@ -172,7 +206,50 @@ impl App {
 
     pub fn list_tasks(&self, filter: TaskFilter) -> Result<Vec<Task>> {
         let now = self.now_str();
-        repo::task_repo::list(&self.conn, &filter, &now)
+        let tasks = repo::task_repo::list(&self.conn, &filter, &now)?;
+        if filter.tree {
+            return Ok(self.build_root_only(&tasks));
+        }
+        Ok(tasks)
+    }
+
+    pub fn get_task_tree(&self, id: &str) -> Result<TaskTree> {
+        let task = self.get_task(id)?;
+        let children = self.build_children_recursive(id)?;
+        Ok(TaskTree { task, children })
+    }
+
+    fn build_children_recursive(&self, parent_id: &str) -> Result<Vec<TaskTree>> {
+        let now = self.now_str();
+        let children = repo::task_repo::get_children(&self.conn, parent_id, &now)?;
+        let mut trees = Vec::new();
+        for child in children {
+            let grandchildren = self.build_children_recursive(&child.id)?;
+            trees.push(TaskTree {
+                task: child,
+                children: grandchildren,
+            });
+        }
+        Ok(trees)
+    }
+
+    fn build_root_only(&self, tasks: &[Task]) -> Vec<Task> {
+        tasks.iter().filter(|t| t.parent_id.is_none()).cloned().collect()
+    }
+
+    pub fn list_tasks_tree(&self, filter: TaskFilter) -> Result<Vec<TaskTree>> {
+        let now = self.now_str();
+        let tasks = repo::task_repo::list(&self.conn, &filter, &now)?;
+        let roots: Vec<&Task> = tasks.iter().filter(|t| t.parent_id.is_none()).collect();
+        let mut trees = Vec::new();
+        for root in roots {
+            let children = self.build_children_recursive(&root.id)?;
+            trees.push(TaskTree {
+                task: root.clone(),
+                children,
+            });
+        }
+        Ok(trees)
     }
 
     // ── Group Operations ─────────────────────────────────────────────

@@ -423,6 +423,37 @@ pub fn delete_latest_postpone_record(conn: &Connection, task_id: &str) -> Result
     Ok(())
 }
 
+pub fn find_ids_by_prefix(conn: &Connection, prefix: &str) -> Result<Vec<String>> {
+    let pattern = format!("{prefix}%");
+    let mut stmt = conn.prepare("SELECT id FROM tasks WHERE id LIKE ?1")?;
+    let ids = stmt
+        .query_map([&pattern], |row| row.get::<_, String>(0))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(ids)
+}
+
+pub fn get_children(conn: &Connection, parent_id: &str, now: &str) -> Result<Vec<Task>> {
+    let sql = format!(
+        "{SELECT_TASK_WITH_GROUP} WHERE t.parent_id = ?1 ORDER BY t.sort_order, t.created_at"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let tasks = stmt
+        .query_map([parent_id], row_to_task_row)?
+        .collect::<std::result::Result<Vec<_>, _>>()?
+        .into_iter()
+        .map(|r| r.into_task(now))
+        .collect();
+    Ok(tasks)
+}
+
+pub fn has_children(conn: &Connection, id: &str) -> Result<bool> {
+    let count: i64 =
+        conn.query_row("SELECT COUNT(*) FROM tasks WHERE parent_id = ?1", [id], |row| {
+            row.get(0)
+        })?;
+    Ok(count > 0)
+}
+
 fn build_order_clause(sort_by: Option<&str>, now_param_idx: u32) -> String {
     let overdue_prefix = format!(
         "CASE WHEN t.status = 'pending' AND t.due_at IS NOT NULL AND t.due_at < ?{now_param_idx} THEN 0 ELSE 1 END"

@@ -40,7 +40,8 @@ pub fn cmd_complete(
     args: CompleteArgs,
     json: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let task = app.complete_task(&args.id)?;
+    let id = app.resolve_task_id(&args.id)?;
+    let task = app.complete_task(&id)?;
     if json {
         output::print_json(&task)?;
     } else {
@@ -54,7 +55,8 @@ pub fn cmd_skip(
     args: SkipArgs,
     json: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let task = app.skip_task(&args.id)?;
+    let id = app.resolve_task_id(&args.id)?;
+    let task = app.skip_task(&id)?;
     if json {
         output::print_json(&task)?;
     } else {
@@ -68,7 +70,8 @@ pub fn cmd_cancel(
     args: CancelArgs,
     json: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let task = app.cancel_task(&args.id)?;
+    let id = app.resolve_task_id(&args.id)?;
+    let task = app.cancel_task(&id)?;
     if json {
         output::print_json(&task)?;
     } else {
@@ -82,7 +85,8 @@ pub fn cmd_postpone(
     args: PostponeArgs,
     json: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let task = app.postpone_task(&args.id, &args.new_due, args.reason.as_deref())?;
+    let id = app.resolve_task_id(&args.id)?;
+    let task = app.postpone_task(&id, &args.new_due, args.reason.as_deref())?;
     if json {
         output::print_json(&task)?;
     } else {

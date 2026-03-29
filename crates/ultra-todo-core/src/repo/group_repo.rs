@@ -112,3 +112,12 @@ pub fn list(conn: &Connection) -> Result<Vec<TaskGroup>> {
         .collect::<std::result::Result<Vec<_>, _>>()?;
     Ok(groups)
 }
+
+pub fn find_ids_by_prefix(conn: &Connection, prefix: &str) -> Result<Vec<String>> {
+    let pattern = format!("{prefix}%");
+    let mut stmt = conn.prepare("SELECT id FROM task_groups WHERE id LIKE ?1")?;
+    let ids = stmt
+        .query_map([&pattern], |row| row.get::<_, String>(0))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(ids)
+}

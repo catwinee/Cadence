@@ -1,0 +1,268 @@
+use assert_cmd::Command;
+use serde_json::Value;
+use tempfile::NamedTempFile;
+
+fn utd(db: &str) -> Command {
+    let mut cmd = Command::cargo_bin("utd").unwrap();
+    cmd.arg("--db").arg(db).arg("--json");
+    cmd
+}
+
+fn run_ok(db: &str, args: &[&str]) -> Value {
+    let output = utd(db)
+        .args(args)
+        .output()
+        .expect("failed to run utd");
+    assert!(output.status.success(), "utd {args:?} failed: {}", String::from_utf8_lossy(&output.stdout));
+    serde_json::from_slice(&output.stdout).expect("invalid JSON output")
+}
+
+fn run_err(db: &str, args: &[&str]) -> Value {
+    let output = utd(db)
+        .args(args)
+        .output()
+        .expect("failed to run utd");
+    assert!(!output.status.success(), "expected failure for utd {args:?}");
+    serde_json::from_slice(&output.stdout).expect("invalid JSON error output")
+}
+
+fn fresh_db() -> (NamedTempFile, String) {
+    let f = NamedTempFile::new().unwrap();
+    let path = f.path().to_str().unwrap().to_string();
+    (f, path)
+}
+
+// ── Subtasks ─────────────────────────────────────────────────────────
+
+#[test]
+fn subtask_create_and_group_inheritance() {
+    let (_f, db) = fresh_db();
+    run_ok(&db, &["group", "add", "Health", "--color", "#00FF00"]);
+
+    let parent = run_ok(&db, &["add", "Annual Checkup", "--group", "Health", "--due", "2026-05-01"]);
+    let parent_id = parent["id"].as_str().unwrap();
+
+    let c1 = run_ok(&db, &["add", "Eye Exam", "--parent", parent_id, "--due", "2026-05-01"]);
+    assert_eq!(c1["group"]["name"].as_str().unwrap(), "Health");
+    assert_eq!(c1["parent_id"].as_str().unwrap(), parent_id);
+}
+
+#[test]
+fn subtask_group_override() {
+    let (_f, db) = fresh_db();
+    run_ok(&db, &["group", "add", "Health", "--color", "#00FF00"]);
+    run_ok(&db, &["group", "add", "Work", "--color", "#0000FF"]);
+
+    let parent = run_ok(&db, &["add", "Parent", "--group", "Health"]);
+    let pid = parent["id"].as_str().unwrap();
+
+    let child = run_ok(&db, &["add", "Child", "--parent", pid, "--group", "Work"]);
+    assert_eq!(child["group"]["name"].as_str().unwrap(), "Work");
+}
+
+#[test]
+fn tree_command_shows_children() {
+    let (_f, db) = fresh_db();
+    let parent = run_ok(&db, &["add", "Parent"]);
+    let pid = parent["id"].as_str().unwrap();
+    run_ok(&db, &["add", "C1", "--parent", pid]);
+    run_ok(&db, &["add", "C2", "--parent", pid]);
+    run_ok(&db, &["add", "C3", "--parent", pid]);
+
+    let tree = run_ok(&db, &["tree", pid]);
+    assert_eq!(tree["children"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn nested_tree_structure() {
+    let (_f, db) = fresh_db();
+    let parent = run_ok(&db, &["add", "Parent"]);
+    let pid = parent["id"].as_str().unwrap();
+
+    let c1 = run_ok(&db, &["add", "Eye Exam", "--parent", pid]);
+    let c1_id = c1["id"].as_str().unwrap();
+
+    run_ok(&db, &["add", "Retinal Scan", "--parent", c1_id]);
+
+    let tree = run_ok(&db, &["tree", pid]);
+    let children = tree["children"].as_array().unwrap();
+    assert_eq!(children.len(), 1);
+    assert_eq!(children[0]["children"].as_array().unwrap().len(), 1);
+    assert_eq!(children[0]["children"][0]["title"].as_str().unwrap(), "Retinal Scan");
+}
+
+#[test]
+fn list_tree_flag() {
+    let (_f, db) = fresh_db();
+    let parent = run_ok(&db, &["add", "Parent"]);
+    let pid = parent["id"].as_str().unwrap();
+    run_ok(&db, &["add", "C1", "--parent", pid]);
+    run_ok(&db, &["add", "C2", "--parent", pid]);
+    run_ok(&db, &["add", "Standalone"]);
+
+    let trees: Vec<Value> = serde_json::from_value(run_ok(&db, &["list", "--tree"])).unwrap();
+
+    let parent_tree = trees.iter().find(|t| t["id"].as_str().unwrap() == pid).unwrap();
+    assert_eq!(parent_tree["children"].as_array().unwrap().len(), 2);
+
+    assert!(!trees.iter().any(|t| t["title"].as_str().map_or(false, |s| s == "C1")));
+}
+
+#[test]
+fn cascading_delete() {
+    let (_f, db) = fresh_db();
+    let parent = run_ok(&db, &["add", "Parent"]);
+    let pid = parent["id"].as_str().unwrap();
+    let c1 = run_ok(&db, &["add", "C1", "--parent", pid]);
+    let c1_id = c1["id"].as_str().unwrap();
+    let gc = run_ok(&db, &["add", "GC", "--parent", c1_id]);
+    let gc_id = gc["id"].as_str().unwrap();
+
+    let result = run_ok(&db, &["delete", pid, "--yes"]);
+    assert_eq!(result["deleted"].as_bool().unwrap(), true);
+
+    let err1 = run_err(&db, &["show", c1_id]);
+    assert_eq!(err1["code"].as_str().unwrap(), "NOT_FOUND");
+
+    let err2 = run_err(&db, &["show", gc_id]);
+    assert_eq!(err2["code"].as_str().unwrap(), "NOT_FOUND");
+}
+
+#[test]
+fn delete_parent_without_yes_requires_confirm() {
+    let (_f, db) = fresh_db();
+    let parent = run_ok(&db, &["add", "Parent"]);
+    let pid = parent["id"].as_str().unwrap();
+    run_ok(&db, &["add", "Child", "--parent", pid]);
+
+    let err = run_err(&db, &["delete", pid]);
+    assert_eq!(err["code"].as_str().unwrap(), "DELETE_REQUIRES_CONFIRM");
+}
+
+#[test]
+fn delete_leaf_without_yes_succeeds() {
+    let (_f, db) = fresh_db();
+    let leaf = run_ok(&db, &["add", "Leaf"]);
+    let lid = leaf["id"].as_str().unwrap();
+
+    let result = run_ok(&db, &["delete", lid]);
+    assert_eq!(result["deleted"].as_bool().unwrap(), true);
+}
+
+// ── ID Prefix Matching ──────────────────────────────────────────────
+
+#[test]
+fn prefix_resolves_to_full_id() {
+    let (_f, db) = fresh_db();
+    let task = run_ok(&db, &["add", "Prefix test"]);
+    let full_id = task["id"].as_str().unwrap();
+    let prefix = &full_id[..8];
+
+    let shown = run_ok(&db, &["show", prefix]);
+    assert_eq!(shown["id"].as_str().unwrap(), full_id);
+}
+
+#[test]
+fn full_id_still_works() {
+    let (_f, db) = fresh_db();
+    let task = run_ok(&db, &["add", "Full ID test"]);
+    let full_id = task["id"].as_str().unwrap();
+
+    let shown = run_ok(&db, &["show", full_id]);
+    assert_eq!(shown["id"].as_str().unwrap(), full_id);
+}
+
+#[test]
+fn nonexistent_prefix_returns_not_found() {
+    let (_f, db) = fresh_db();
+    let err = run_err(&db, &["show", "zzzzz"]);
+    assert_eq!(err["code"].as_str().unwrap(), "NOT_FOUND");
+}
+
+#[test]
+fn prefix_works_with_edit() {
+    let (_f, db) = fresh_db();
+    let task = run_ok(&db, &["add", "Edit me"]);
+    let full_id = task["id"].as_str().unwrap();
+    let prefix = &full_id[..8];
+
+    let edited = run_ok(&db, &["edit", prefix, "--title", "Edited"]);
+    assert_eq!(edited["title"].as_str().unwrap(), "Edited");
+    assert_eq!(edited["id"].as_str().unwrap(), full_id);
+}
+
+#[test]
+fn prefix_works_with_complete() {
+    let (_f, db) = fresh_db();
+    let task = run_ok(&db, &["add", "Complete me"]);
+    let full_id = task["id"].as_str().unwrap();
+    let prefix = &full_id[..8];
+
+    let completed = run_ok(&db, &["complete", prefix]);
+    assert_eq!(completed["status"].as_str().unwrap(), "completed");
+    assert_eq!(completed["id"].as_str().unwrap(), full_id);
+}
+
+#[test]
+fn prefix_works_with_delete() {
+    let (_f, db) = fresh_db();
+    let task = run_ok(&db, &["add", "Delete me"]);
+    let full_id = task["id"].as_str().unwrap();
+    let prefix = &full_id[..8];
+
+    let result = run_ok(&db, &["delete", prefix]);
+    assert_eq!(result["deleted"].as_bool().unwrap(), true);
+    assert_eq!(result["id"].as_str().unwrap(), full_id);
+}
+
+#[test]
+fn prefix_works_with_tree() {
+    let (_f, db) = fresh_db();
+    let parent = run_ok(&db, &["add", "Tree parent"]);
+    let pid = parent["id"].as_str().unwrap();
+    let prefix = &pid[..8];
+    run_ok(&db, &["add", "Child", "--parent", pid]);
+
+    let tree = run_ok(&db, &["tree", prefix]);
+    assert_eq!(tree["id"].as_str().unwrap(), pid);
+    assert_eq!(tree["children"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn prefix_works_with_history() {
+    let (_f, db) = fresh_db();
+    let task = run_ok(&db, &["add", "History test"]);
+    let full_id = task["id"].as_str().unwrap();
+    let prefix = &full_id[..8];
+
+    run_ok(&db, &["complete", full_id]);
+    let history: Vec<Value> =
+        serde_json::from_value(run_ok(&db, &["history", "--task", prefix])).unwrap();
+    assert!(!history.is_empty());
+    assert_eq!(history.last().unwrap()["action"].as_str().unwrap(), "completed");
+}
+
+#[test]
+fn prefix_works_with_group_edit() {
+    let (_f, db) = fresh_db();
+    let group = run_ok(&db, &["group", "add", "TestGroup", "--color", "#FF0000"]);
+    let gid = group["id"].as_str().unwrap();
+    let prefix = &gid[..8];
+
+    let edited = run_ok(&db, &["group", "edit", prefix, "--name", "Renamed"]);
+    assert_eq!(edited["name"].as_str().unwrap(), "Renamed");
+    assert_eq!(edited["id"].as_str().unwrap(), gid);
+}
+
+// ── Combined: prefix + subtask ──────────────────────────────────────
+
+#[test]
+fn prefix_works_with_parent_flag() {
+    let (_f, db) = fresh_db();
+    let parent = run_ok(&db, &["add", "Parent"]);
+    let pid = parent["id"].as_str().unwrap();
+    let prefix = &pid[..8];
+
+    let child = run_ok(&db, &["add", "Child via prefix", "--parent", prefix]);
+    assert_eq!(child["parent_id"].as_str().unwrap(), pid);
+}

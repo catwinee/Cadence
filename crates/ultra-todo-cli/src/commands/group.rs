@@ -86,12 +86,13 @@ pub fn cmd_group(
             }
         }
         GroupCommand::Edit(args) => {
+            let id = app.resolve_group_id(&args.id)?;
             let input = UpdateGroupInput {
                 name: args.name,
                 color: args.color,
                 icon: args.icon,
             };
-            let group = app.update_group(&args.id, input)?;
+            let group = app.update_group(&id, input)?;
             if json {
                 output::print_json(&group)?;
             } else {
@@ -99,6 +100,7 @@ pub fn cmd_group(
             }
         }
         GroupCommand::Delete(args) => {
+            let id = app.resolve_group_id(&args.id)?;
             if !args.yes {
                 return Err(ultra_todo_core::error::AppError::Validation(
                     "This will move tasks to Ungrouped and delete the group. Use --yes to confirm."
@@ -106,11 +108,11 @@ pub fn cmd_group(
                 )
                 .into());
             }
-            app.delete_group(&args.id)?;
+            app.delete_group(&id)?;
             if json {
-                output::print_json(&serde_json::json!({"deleted": true, "id": args.id}))?;
+                output::print_json(&serde_json::json!({"deleted": true, "id": id}))?;
             } else {
-                println!("Deleted group: {}", args.id);
+                println!("Deleted group: {}", id);
             }
         }
     }

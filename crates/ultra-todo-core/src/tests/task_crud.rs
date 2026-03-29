@@ -352,7 +352,7 @@ mod task_delete {
     fn delete_returns_info() {
         let app = app();
         let t = create_task(&app, "Delete me");
-        let result = app.delete_task(&t.id).unwrap();
+        let result = app.delete_task(&t.id, true).unwrap();
         assert!(result.deleted);
         assert_eq!(result.title, "Delete me");
         assert_eq!(result.id, t.id);
@@ -362,7 +362,7 @@ mod task_delete {
     fn deleted_task_gone() {
         let app = app();
         let t = create_task(&app, "Gone");
-        app.delete_task(&t.id).unwrap();
+        app.delete_task(&t.id, true).unwrap();
         assert!(matches!(
             app.get_task(&t.id).unwrap_err(),
             AppError::NotFound(_)
@@ -372,7 +372,7 @@ mod task_delete {
     #[test]
     fn delete_nonexistent_fails() {
         let app = app();
-        let err = app.delete_task("no-such-id").unwrap_err();
+        let err = app.delete_task("no-such-id", true).unwrap_err();
         assert!(matches!(err, AppError::NotFound(_)));
     }
 
@@ -383,7 +383,7 @@ mod task_delete {
         let t = create_task(&app, "Remove");
         assert_eq!(app.list_tasks(TaskFilter::default()).unwrap().len(), 2);
 
-        app.delete_task(&t.id).unwrap();
+        app.delete_task(&t.id, true).unwrap();
         assert_eq!(app.list_tasks(TaskFilter::default()).unwrap().len(), 1);
     }
 }

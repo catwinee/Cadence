@@ -35,6 +35,8 @@ enum Commands {
     Delete(task::DeleteArgs),
     /// List tasks
     List(list::ListArgs),
+    /// Show subtask tree for a task
+    Tree(task::TreeArgs),
     /// Mark a task as completed
     Complete(state::CompleteArgs),
     /// Skip a task (recurring tasks)
@@ -78,6 +80,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Commands::Edit(args) => task::cmd_edit(&app, args, json)?,
         Commands::Delete(args) => task::cmd_delete(&app, args, json)?,
         Commands::List(args) => list::cmd_list(&app, args, json)?,
+        Commands::Tree(args) => task::cmd_tree(&app, args, json)?,
         Commands::Complete(args) => state::cmd_complete(&app, args, json)?,
         Commands::Skip(args) => state::cmd_skip(&app, args, json)?,
         Commands::Cancel(args) => state::cmd_cancel(&app, args, json)?,

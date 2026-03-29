@@ -1,7 +1,7 @@
 use colored::Colorize;
 use comfy_table::{Cell, Color, Table};
 use serde::Serialize;
-use ultra_todo_core::models::{Task, TaskGroup, TaskHistoryEntry, UndoResult};
+use ultra_todo_core::models::{Task, TaskGroup, TaskHistoryEntry, TaskTree, UndoResult};
 
 pub fn print_json<T: Serialize>(value: &T) -> Result<(), Box<dyn std::error::Error>> {
     println!("{}", serde_json::to_string_pretty(value)?);
@@ -127,6 +127,42 @@ pub fn print_task_table(tasks: &[Task]) {
     }
 
     println!("{table}");
+}
+
+pub fn print_task_tree(tree: &TaskTree, depth: usize) {
+    let indent = "  ".repeat(depth);
+    let prefix = if depth > 0 { "└─ " } else { "" };
+    let id_short = if tree.task.id.len() > 6 {
+        &tree.task.id[..6]
+    } else {
+        &tree.task.id
+    };
+
+    let status_display = if tree.task.is_overdue {
+        format!("{} [OVERDUE]", tree.task.status)
+    } else {
+        tree.task.status.clone()
+    };
+
+    let due = tree
+        .task
+        .due_at
+        .as_deref()
+        .unwrap_or("—");
+
+    println!(
+        "{indent}{prefix}[{id}] {title}  ({status}, due: {due})",
+        indent = indent,
+        prefix = prefix,
+        id = id_short,
+        title = tree.task.title,
+        status = status_display,
+        due = due,
+    );
+
+    for child in &tree.children {
+        print_task_tree(child, depth + 1);
+    }
 }
 
 pub fn print_group_table(groups: &[TaskGroup]) {

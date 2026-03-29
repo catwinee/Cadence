@@ -61,6 +61,13 @@ pub struct UpdateTaskInput {
     pub due_at: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct TaskTree {
+    #[serde(flatten)]
+    pub task: Task,
+    pub children: Vec<TaskTree>,
+}
+
 #[derive(Debug, Default)]
 pub struct TaskFilter {
     pub status: Option<String>,
@@ -72,6 +79,7 @@ pub struct TaskFilter {
     pub overdue_only: bool,
     pub include_all: bool,
     pub sort_by: Option<String>,
+    pub tree: bool,
 }
 
 #[derive(Debug, Serialize)]

@@ -11,6 +11,12 @@ pub enum AppError {
     #[error("Invalid state: {0}")]
     InvalidState(String),
 
+    #[error("Ambiguous ID: {0}")]
+    AmbiguousId(String),
+
+    #[error("{0}")]
+    DeleteRequiresConfirm(String),
+
     #[error("Nothing to undo")]
     NothingToUndo,
 
@@ -30,6 +36,8 @@ impl AppError {
             AppError::NotFound(_) => "NOT_FOUND",
             AppError::Validation(_) => "VALIDATION",
             AppError::InvalidState(_) => "ALREADY_COMPLETED",
+            AppError::AmbiguousId(_) => "AMBIGUOUS_ID",
+            AppError::DeleteRequiresConfirm(_) => "DELETE_REQUIRES_CONFIRM",
             AppError::NothingToUndo => "NOTHING_TO_UNDO",
             AppError::Database(_) => "DATABASE",
             AppError::Json(_) | AppError::Internal(_) => "INTERNAL",

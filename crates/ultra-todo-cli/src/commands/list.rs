@@ -41,6 +41,10 @@ pub struct ListArgs {
     /// Sort by: due, priority, created, group
     #[arg(long)]
     pub sort: Option<String>,
+
+    /// Show tasks as a tree
+    #[arg(long)]
+    pub tree: bool,
 }
 
 pub fn cmd_list(
@@ -48,6 +52,7 @@ pub fn cmd_list(
     args: ListArgs,
     json: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let is_tree = args.tree;
     let filter = TaskFilter {
         status: args.status,
         group: args.group,
@@ -58,12 +63,24 @@ pub fn cmd_list(
         overdue_only: args.overdue,
         include_all: args.all,
         sort_by: args.sort,
+        tree: is_tree,
     };
-    let tasks = app.list_tasks(filter)?;
-    if json {
-        output::print_json(&tasks)?;
+    if is_tree {
+        let trees = app.list_tasks_tree(filter)?;
+        if json {
+            output::print_json(&trees)?;
+        } else {
+            for tree in &trees {
+                output::print_task_tree(tree, 0);
+            }
+        }
     } else {
-        output::print_task_table(&tasks);
+        let tasks = app.list_tasks(filter)?;
+        if json {
+            output::print_json(&tasks)?;
+        } else {
+            output::print_task_table(&tasks);
+        }
     }
     Ok(())
 }

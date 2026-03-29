@@ -15,12 +15,13 @@ pub fn cmd_history(
     args: HistoryArgs,
     json: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let task_id = args.task.ok_or_else(|| {
+    let raw_id = args.task.ok_or_else(|| {
         ultra_todo_core::error::AppError::Validation(
             "The --task <id> flag is required for history queries".into(),
         )
     })?;
 
+    let task_id = app.resolve_task_id(&raw_id)?;
     let entries = app.get_task_history(&task_id)?;
 
     if json {

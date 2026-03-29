@@ -19,7 +19,7 @@ fn task_roundtrips_through_json() {
 fn delete_result_serializes() {
     let app = app();
     let t = create_task(&app, "Del");
-    let result = app.delete_task(&t.id).unwrap();
+    let result = app.delete_task(&t.id, true).unwrap();
     let json_str = serde_json::to_string(&result).unwrap();
     let parsed: serde_json::Value = serde_json::from_str(&json_str).unwrap();
     assert_eq!(parsed["deleted"], true);

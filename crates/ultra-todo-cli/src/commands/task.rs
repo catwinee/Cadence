@@ -89,6 +89,12 @@ pub struct EditArgs {
 }
 
 #[derive(Args)]
+pub struct TreeArgs {
+    /// Task ID (or prefix)
+    pub id: String,
+}
+
+#[derive(Args)]
 pub struct DeleteArgs {
     /// Task ID
     pub id: String,
@@ -125,6 +131,10 @@ pub fn cmd_add(
     args: AddArgs,
     json: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let parent_id = args
+        .parent
+        .map(|p| app.resolve_task_id(&p))
+        .transpose()?;
     let input = CreateTaskInput {
         title: args.title,
         due_at: args.due,
@@ -134,7 +144,7 @@ pub fn cmd_add(
         notes: args.notes,
         external_url: args.url,
         custom_fields: parse_custom_fields(&args.custom_fields),
-        parent_id: args.parent,
+        parent_id,
         ..Default::default()
     };
     let task = app.create_task(input)?;
@@ -151,7 +161,8 @@ pub fn cmd_show(
     args: ShowArgs,
     json: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let task = app.get_task(&args.id)?;
+    let id = app.resolve_task_id(&args.id)?;
+    let task = app.get_task(&id)?;
     if json {
         output::print_json(&task)?;
     } else {
@@ -165,6 +176,7 @@ pub fn cmd_edit(
     args: EditArgs,
     json: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let id = app.resolve_task_id(&args.id)?;
     let input = UpdateTaskInput {
         title: args.title,
         due_at: args.due,
@@ -176,7 +188,7 @@ pub fn cmd_edit(
         custom_fields: parse_custom_fields(&args.custom_fields),
         ..Default::default()
     };
-    let task = app.update_task(&args.id, input)?;
+    let task = app.update_task(&id, input)?;
     if json {
         output::print_json(&task)?;
     } else {
@@ -190,18 +202,27 @@ pub fn cmd_delete(
     args: DeleteArgs,
     json: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    if !args.yes {
-        return Err(ultra_todo_core::error::AppError::Validation(
-            "This will permanently delete the task and all its subtasks. Use --yes to confirm."
-                .into(),
-        )
-        .into());
-    }
-    let result = app.delete_task(&args.id)?;
+    let id = app.resolve_task_id(&args.id)?;
+    let result = app.delete_task(&id, args.yes)?;
     if json {
         output::print_json(&result)?;
     } else {
         println!("Deleted task: {} ({})", result.title, result.id);
+    }
+    Ok(())
+}
+
+pub fn cmd_tree(
+    app: &App,
+    args: TreeArgs,
+    json: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let id = app.resolve_task_id(&args.id)?;
+    let tree = app.get_task_tree(&id)?;
+    if json {
+        output::print_json(&tree)?;
+    } else {
+        output::print_task_tree(&tree, 0);
     }
     Ok(())
 }
