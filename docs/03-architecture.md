@@ -1,14 +1,15 @@
 # Technical Architecture
 
-## Strategy: CLI-First, GUI-Second
+## Strategy: CLI → TUI → GUI
 
-The project follows a **Hexagonal Architecture** (Ports and Adapters):
+The project follows a **Hexagonal Architecture** (Ports and Adapters) with three adapter phases:
 
-1. **`ultra-todo-core`** — Rust library crate containing all business logic, data access, and models. No I/O assumptions (no CLI formatting, no GUI framework dependencies).
-2. **`ultra-todo-cli`** — Rust binary crate. Thin adapter that parses CLI args (via `clap`) and calls core functions. First consumer of core.
-3. **`ultra-todo-gui`** — (Future) Tauri application. Thin adapter that exposes core functions as Tauri commands. Second consumer of core.
+1. **`ultra-todo-core`** — Rust library crate containing all business logic, data access, and models. No I/O assumptions (no CLI formatting, no TUI/GUI framework dependencies).
+2. **`ultra-todo-cli`** — (Phase A) Rust binary crate. Thin adapter that parses CLI args (via `clap`) and calls core functions. First consumer of core.
+3. **`ultra-todo-tui`** — (Phase B) Rust binary crate. Terminal user interface via `ratatui` + `crossterm`. Provides persistent, keyboard-driven calendar views. Second consumer of core. Also serves as a functional wireframe for Phase C.
+4. **`ultra-todo-gui`** — (Phase C, future) Tauri application. Thin adapter that exposes core functions as Tauri commands. Third consumer of core.
 
-Layering: `ultra-todo-cli` (Phase A) and `ultra-todo-gui` (Phase B, Tauri + React) are thin adapters that both depend on `ultra-todo-core` (Rust library: services, models, repository, migrations). Core owns the SQLite DB connection.
+Layering: all three adapters depend on `ultra-todo-core` (Rust library: services, models, repository, migrations). Core owns the SQLite DB connection.
 
 ## Cargo Workspace Layout
 
@@ -50,22 +51,40 @@ ultra-todo/
 │   │       ├── migrations.rs     # Migration runner
 │   │       └── error.rs          # Error types
 │   │
-│   └── ultra-todo-cli/           # Binary crate
-│       ├── Cargo.toml            # Depends on ultra-todo-core, clap, colored
+│   ├── ultra-todo-cli/           # Binary crate (Phase A)
+│   │   ├── Cargo.toml            # Depends on ultra-todo-core, clap, colored
+│   │   └── src/
+│   │       ├── main.rs           # Entry point, clap setup
+│   │       ├── commands/
+│   │       │   ├── mod.rs
+│   │       │   ├── task.rs       # add, edit, delete, show, complete, skip, cancel, postpone
+│   │       │   ├── list.rs       # list with filters and sorting
+│   │       │   ├── group.rs      # group add/list/edit/delete
+│   │       │   ├── recurrence.rs # upcoming
+│   │       │   ├── template.rs   # template create/add-item/list/show/activate/delete
+│   │       │   ├── history.rs    # history, stats
+│   │       │   ├── export.rs     # export json/ical
+│   │       │   ├── config.rs     # config get/set/list
+│   │       │   └── undo.rs       # undo
+│   │       └── output.rs         # Formatting: table, tree, colorized, --json
+│   │
+│   └── ultra-todo-tui/           # Binary crate (Phase B)
+│       ├── Cargo.toml            # Depends on ultra-todo-core, ratatui, crossterm
 │       └── src/
-│           ├── main.rs           # Entry point, clap setup
-│           ├── commands/
+│           ├── main.rs           # Entry point, event loop
+│           ├── app.rs            # TUI application state, view routing
+│           ├── views/
 │           │   ├── mod.rs
-│           │   ├── task.rs       # add, edit, delete, show, complete, skip, cancel, postpone
-│           │   ├── list.rs       # list with filters and sorting
-│           │   ├── group.rs      # group add/list/edit/delete
-│           │   ├── recurrence.rs # upcoming
-│           │   ├── template.rs   # template create/add-item/list/show/activate/delete
-│           │   ├── history.rs    # history, stats
-│           │   ├── export.rs     # export json/ical
-│           │   ├── config.rs     # config get/set/list
-│           │   └── undo.rs       # undo
-│           └── output.rs         # Formatting: table, tree, colorized, --json
+│           │   ├── week.rs       # Week calendar grid
+│           │   ├── month.rs      # Month overview grid
+│           │   ├── day.rs        # Day detail view
+│           │   ├── list.rs       # Filterable task list
+│           │   └── detail.rs     # Task detail panel
+│           ├── widgets/          # Reusable ratatui widgets
+│           │   ├── mod.rs
+│           │   ├── task_row.rs   # Single task row with group color
+│           │   └── calendar.rs   # Calendar grid widget
+│           └── keybindings.rs    # Keyboard shortcut definitions
 │
 ├── migrations/                   # SQL migration files (embedded in core at compile time)
 │   ├── 001_initial_schema.sql
@@ -329,7 +348,36 @@ These are explicit requirements. Review Agent uses them as a checklist; Code Age
 | Use `App::new_in_memory()` for unit tests | Fast, isolated, no filesystem side effects |
 | All acceptance criteria from `docs/04-milestones.md` must pass before requesting review | The milestone isn't done until the spec says it's done |
 
-## Future: GUI Phase Architecture
+## TUI Adapter Design (Phase B)
+
+The TUI runs a persistent event loop, rendering views and handling keyboard input:
+
+```
+Event loop: render view → wait for key event → dispatch action → call App method → re-render
+```
+
+Key crate dependencies:
+- **ratatui**: terminal UI framework (widgets, layout, rendering)
+- **crossterm**: cross-platform terminal input/output (raw mode, events, colors)
+- **chrono**: date calculations for calendar views
+
+### Architecture Pattern
+
+The TUI follows a lightweight **Elm-like** pattern:
+
+```
+State (current view, selected task, filters)
+  → render(state) → terminal frame
+  → handle_event(key) → update state or call App method → loop
+```
+
+The `App` struct from core is held as shared state. Each view (week/month/day/list) is a function that takes `&App` + view state and renders a ratatui `Frame`.
+
+### Design Artifact Output
+
+Phase B produces a **keyboard shortcut reference** and **view layout spec** (committed to `docs/`) that Phase C uses as its UI specification. This bridges the TUI and GUI design.
+
+## Future: GUI Phase Architecture (Phase C)
 
 When the GUI phase begins, add `crates/ultra-todo-gui/`:
 
@@ -343,10 +391,10 @@ fn create_task(app: State<App>, input: CreateTaskInput) -> Result<Task, String> 
 
 The GUI phase adds:
 - **Tauri 2.x** shell
-- **React + TypeScript** frontend (week/month/day/list views)
+- **React + TypeScript** frontend (week/month/day/list views — structure matches TUI views)
 - **Zustand** for frontend state
 - **System tray** with badge count
 - **macOS notifications** via Tauri notification API
 - **Tailwind CSS** for styling
 
-None of this requires changes to `ultra-todo-core`. The core library's API is the stable contract between adapters.
+The GUI inherits keyboard shortcuts and view structure from Phase B (TUI). None of this requires changes to `ultra-todo-core`. The core library's API is the stable contract between all three adapters.

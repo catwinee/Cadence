@@ -510,31 +510,90 @@ grep -q "BEGIN:VTODO" /tmp/ultra-todo.ics
 
 ---
 
-## Phase B: GUI Application (Future)
+## Phase B: TUI Application
 
-These milestones are deferred. They are listed here for planning purposes only.
+The TUI provides a persistent, keyboard-driven terminal interface for daily use. It also serves as a **functional wireframe** — validating view layouts, navigation flows, and keyboard shortcuts before the GUI phase. All Phase A core features must be complete before starting Phase B.
 
-### B1: Tauri Shell + List View
+### B1: TUI Framework + List View
+
+**Goal**: Scaffold the TUI binary, event loop, and a navigable list view as the first interactive screen.
+
+#### Deliverables
+
+1. `ultra-todo-tui` crate added to Cargo workspace (depends on `ultra-todo-core`, `ratatui`, `crossterm`)
+2. Event loop: raw terminal mode, render loop, keyboard input handling, graceful quit
+3. **List view**: scrollable task list with columns (title, due, priority, status, group), group color via ANSI
+4. Keyboard navigation: `j`/`k` or arrow keys to select, `Enter` to show detail, `q` to quit
+5. **Task actions on selected task**: `c` complete, `s` skip, `p` postpone (prompts for date), `x` cancel, `u` undo
+6. Status bar showing current view name, task count, keybinding hints
+
+### B2: Week View + Day View
+
+**Goal**: Calendar views — the primary daily-use screens.
+
+#### Deliverables
+
+1. **Week view**: 7-column grid for current week, tasks rendered in their due-date column. Overdue tasks float to today. Group colors applied.
+2. **Day view**: single-day expanded view with full task details, action keys available
+3. Navigation: left/right to change week (week view) or day (day view), `1`/`3` to switch between week/day views
+4. Virtual recurrence projections shown in dimmed/italic style
+5. View switching: `1` week / `2` month / `3` day / `4` list (month view placeholder until B3)
+
+### B3: Month View + Search/Filter
+
+**Goal**: Month overview and interactive filtering.
+
+#### Deliverables
+
+1. **Month view**: calendar grid with task count indicators per day. Enter on a day opens day view.
+2. Navigation: left/right to change month, up/down to select day
+3. **Search/filter panel**: `/` opens a filter bar — filter by group, tag, priority, status. Applied across all views.
+4. `?` opens a help overlay showing all keybindings
+
+### B4: Polish + Design Artifact
+
+**Goal**: Refine UX, produce the design specification for Phase C.
+
+#### Deliverables
+
+1. Overdue batch operations: select multiple tasks → batch postpone/skip
+2. Resize handling: views adapt to terminal dimensions
+3. Visual polish: consistent spacing, truncation with ellipsis, unicode box drawing
+4. **Design artifact** committed to `docs/`:
+   - `docs/06-tui-keybindings.md`: finalized keyboard shortcut reference
+   - `docs/07-view-layout-spec.md`: view layouts, information density rules, navigation flow diagram
+   - Edge cases documented (long titles, many tasks per day, narrow terminals)
+
+---
+
+## Phase C: GUI Application (Future)
+
+These milestones are deferred. They are listed here for planning purposes only. The GUI inherits keyboard shortcuts and view structure from Phase B (TUI).
+
+### C1: Tauri Shell + List View
 - Add `ultra-todo-gui` crate to workspace
 - Tauri commands wrapping core API
 - React + TypeScript frontend
 - Basic list view consuming same data
+- Keyboard shortcuts from Phase B `docs/06-tui-keybindings.md`
 
-### B2: Calendar Views
-- Week view (primary), month view, day view
+### C2: Calendar Views
+- Week view (primary), month view, day view — layout from Phase B `docs/07-view-layout-spec.md`
 - Virtual recurrence projections (dimmed/dashed)
 - Overdue tasks float to today
+- Mouse interaction: click to select, hover for detail
 
-### B3: System Tray + Notifications
+### C3: System Tray + Notifications
 - Tray-resident with badge count
 - macOS Notification Center integration
 - Configurable advance notice
 
-### B4: Visual Polish
+### C4: Visual Polish
 - Batch overdue actions (GUI bar)
 - Undo toast (10s window)
 - Drag-and-drop reordering
 - Group color coding in all views
+- Responsive layout
 
 ---
 
@@ -551,6 +610,10 @@ These milestones are deferred. They are listed here for planning purposes only.
 | A6 | History & Statistics | ★★☆☆☆ | CLI + JSON |
 | A7 | Templates | ★★☆☆☆ | CLI + JSON |
 | A8 | Export & Settings | ★★☆☆☆ | CLI + JSON |
-| B1-B4 | GUI (Tauri + React) | ★★★★☆ | Manual + E2E |
+| B1 | TUI Framework + List View | ★★★☆☆ | Manual |
+| B2 | Week View + Day View | ★★★☆☆ | Manual |
+| B3 | Month View + Search/Filter | ★★☆☆☆ | Manual |
+| B4 | Polish + Design Artifact | ★★☆☆☆ | Manual |
+| C1-C4 | GUI (Tauri + React) | ★★★★☆ | Manual + E2E |
 
-The CLI is fully usable from Phase A1. Each subsequent phase adds a distinguishing feature. The app's unique value proposition (postpone tracking, anchor modes, skip) lands in A3 + A5. Extended recurrence patterns and lunar calendar support (A5b) complete the recurrence engine's coverage of real-world life cycles.
+The CLI is fully usable from Phase A1. Each subsequent phase adds a distinguishing feature. The app's unique value proposition (postpone tracking, anchor modes, skip) lands in A3 + A5. Extended recurrence patterns and lunar calendar support (A5b) complete the recurrence engine's coverage of real-world life cycles. Phase B (TUI) provides the daily-use terminal interface and produces the design specification that Phase C (GUI) inherits.

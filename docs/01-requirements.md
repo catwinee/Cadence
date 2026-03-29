@@ -8,15 +8,17 @@ It is **not** a document manager, financial tracker, or collaboration tool. Exte
 
 ### 1.1 Development Strategy
 
-The project follows a **CLI-first** approach:
+The project follows a **three-phase adapter strategy** over a shared core library:
 
 - **Phase A (CLI)**: A complete command-line application. All business logic lives in a shared Rust core library (`ultra-todo-core`), with a CLI binary (`ultra-todo-cli`) as the first adapter. All acceptance testing is automated via CLI commands.
-- **Phase B (GUI)**: A desktop GUI application built with Tauri + React, consuming the same core library. Adds calendar views, system tray, and macOS notifications. No core logic migration required.
+- **Phase B (TUI)**: A terminal user interface built with `ratatui` + `crossterm`. Provides a persistent, keyboard-driven daily-use interface with calendar views. Serves dual purpose: (1) terminal-native product for daily use, (2) functional wireframe validating information architecture, view design, and keyboard shortcuts for the GUI phase.
+- **Phase C (GUI)**: A desktop GUI application built with Tauri + React, consuming the same core library. Adds mouse interaction, system tray, macOS notifications, and drag-and-drop. Inherits keyboard shortcuts and view design from Phase B.
 
 This document covers the full product vision. Features are tagged with their phase:
 - **(A)** = CLI phase (MVP)
-- **(B)** = GUI phase (future)
-- **(A+B)** = relevant to both
+- **(B)** = TUI phase
+- **(C)** = GUI phase (future)
+- Combinations like **(A+B)**, **(B+C)** indicate features relevant to multiple phases
 
 ## 2. Core Concepts
 
@@ -76,7 +78,7 @@ This lazy evaluation approach is chosen because the CLI has no background proces
 
 Terminal states (`completed`, `skipped`, `cancelled`) cannot be transitioned out of, except via `utd undo`.
 
-#### Phase B Note
+#### Phase C Note
 
 The GUI phase may introduce an `active` display state (e.g. "due within the next N hours") for notification triggering. This would also be computed, not stored, and would not affect the core state machine.
 
@@ -417,54 +419,80 @@ The process exit code MUST be non-zero for errors, regardless of `--json` mode.
 
 Without `--json`, errors are printed to stderr as plain text (current behavior).
 
-## 5. GUI Interface (B) — Future Phase
+## 5. TUI Interface (B)
 
-These requirements are deferred to the GUI phase. They are documented here for completeness and to ensure the core library API supports them.
+The TUI is a persistent, keyboard-driven terminal interface for daily use. It also serves as a **functional wireframe** for the GUI phase — validating view layouts, navigation flows, and keyboard shortcuts before committing to a frontend framework.
 
-> **Phase A notification gap**: The CLI has no background process and therefore **no push notifications**. In Phase A, the user must actively run `utd list` or `utd list --overdue` to check for due/overdue tasks. Proactive notifications (system tray, macOS Notification Center) arrive in Phase B with the GUI.
+### 5.1 Views (B)
 
-### 5.1 Views
+All views shared between TUI and GUI are defined here. The GUI (Phase C) renders the same views with richer styling and mouse interaction.
 
-- **Week view** (primary): 7-day grid, tasks on due dates, overdue floats to today
-- **Month view**: calendar grid with task density per day
-- **Day view**: single-day detailed task list
-- **List view**: traditional sorted/filtered list (already available via CLI, GUI adds drag-and-drop)
-- **History / Statistics view**: visual charts, date range selector
+- **Week view** (primary): 7-day grid, tasks on due dates, overdue floats to today. Group colors rendered via terminal ANSI colors.
+- **Month view**: calendar grid showing task counts/indicators per day. Navigate into a day to see details.
+- **Day view**: single-day detailed task list with full task info.
+- **List view**: filterable, sortable task list (equivalent to `utd list` but navigable with keyboard).
 
-### 5.2 Overdue Task Handling (visual)
+### 5.2 Keyboard Navigation (B)
 
-- Overdue tasks **float to today** in all views (not left on their original date)
-- They appear at the **top** of the day, visually distinct (red accent)
-- **Batch operations** via GUI: postpone all to today, skip all, process individually
+The TUI defines the canonical keyboard shortcut set. The GUI (Phase C) inherits these bindings.
 
-### 5.3 System Tray & Notifications
+- **View switching**: `1` week / `2` month / `3` day / `4` list (or Tab to cycle)
+- **Navigation**: arrow keys / `h`/`j`/`k`/`l` to move between days and tasks
+- **Actions on selected task**: `c` complete / `s` skip / `p` postpone / `x` cancel / `d` delete / `e` edit / `Enter` show detail
+- **Global**: `/` search/filter, `?` help, `q` quit
+- **Undo**: `u` (equivalent to `utd undo`)
 
-- App runs as tray-resident, showing badge/indicator for due/overdue tasks
-- macOS notifications triggered when a task becomes due or overdue
-- Advance notice time configurable
+The exact bindings are finalized during Phase B implementation. The above are initial proposals.
 
-### 5.4 Undo (GUI)
+### 5.3 Overdue Task Handling (B+C)
 
-- Toast notification with undo button, ~10 second window
-- (CLI undo is a command: `utd undo`)
+- Overdue tasks **float to today** in all calendar views (not left on their original date)
+- They appear at the **top** of the day, visually distinct (red/bold in TUI, red accent in GUI)
+- **Batch operations**: select multiple overdue tasks → batch postpone/skip
 
-## 6. Overdue Task Handling (A+B)
+### 5.4 Design Artifact
 
-Core behavior (applies to both CLI and GUI):
+Phase B produces a **keyboard shortcut reference** and **view layout specification** document as input for Phase C. This captures:
+- Finalized key bindings
+- Information density decisions (what fits in each cell/row)
+- Navigation flow diagram (view → view transitions)
+- Edge cases discovered during TUI use (e.g. long titles, many tasks in one day)
+
+## 6. GUI Interface (C) — Future Phase
+
+These requirements are deferred to the GUI phase. They are documented here for completeness and to ensure the core library API supports them. The GUI inherits the view structure and keyboard shortcuts established in Phase B (TUI).
+
+> **Phase A/B notification gap**: Neither the CLI nor the TUI has a background process for push notifications. Proactive notifications (system tray, macOS Notification Center) arrive in Phase C with the GUI.
+
+### 6.1 GUI-Specific Features
+
+Features that the TUI cannot provide and are exclusive to the GUI:
+
+- **Drag-and-drop** reordering in list and calendar views
+- **Mouse interaction** for all operations (click, hover, right-click context menu)
+- **System tray** — app runs as tray-resident, showing badge/indicator for due/overdue tasks
+- **macOS notifications** triggered when a task becomes due or overdue, advance notice time configurable
+- **Undo toast** — notification with undo button, ~10 second window
+- **History / Statistics view** — visual charts with date range selector (TUI shows tabular stats; GUI adds graphical charts)
+- **Responsive layout** — window resizing, adaptive views
+
+## 7. Overdue Task Handling (A+B+C)
+
+Core behavior (applies to all phases):
 - A task is **overdue** when `status == "pending"` and `due_at < now` (adjusted for `day_start_hour`)
 - Overdue is a **computed display property**, not a stored status (see §2.4)
 - Overdue tasks sort to the top in all listings
-- Batch processing: `utd list --overdue` shows all overdue tasks; batch skip/postpone via scripting
+- Batch processing: `utd list --overdue` shows all overdue tasks; batch skip/postpone via scripting or TUI
 
 CLI-specific (A):
 - `utd list` always shows overdue tasks first with a red `[OVERDUE]` marker
 - `utd list --overdue` filters to overdue only
 
-GUI-specific (Phase B):
-- Overdue tasks float to today in calendar views
+TUI + GUI (Phase B+C):
+- Overdue tasks float to today in calendar views (see §5.3)
 - Batch action bar for visual batch processing
 
-## 7. Undo (A)
+## 8. Undo (A)
 
 - `utd undo` reverts the last reversible operation (complete, skip, cancel, postpone)
 - **`delete` is NOT undoable** — it hard-removes data from the DB. The CLI warns before executing.
@@ -472,7 +500,7 @@ GUI-specific (Phase B):
 - Undo restores the task's previous state and removes the corresponding history entry
 - If no undoable operation exists, prints a message
 
-## 8. Task Templates (A)
+## 9. Task Templates (A)
 
 - A template defines a **tree of task items** with relative properties
 - Manually triggered: `utd template activate <id> --date <date>`
@@ -492,7 +520,7 @@ Annual Checkup (day 0)
 
 **Templates and recurrence**: Templates create **one-shot task instances**, not recurring tasks. If the user wants an annual checkup every year, they activate the template manually each year. Combining templates with automatic recurrence (e.g. "activate this template every 12 months") is a potential future enhancement but is out of scope for Phase A.
 
-## 9. Settings (A)
+## 10. Settings (A)
 
 Stored in the `settings` table as key-value pairs.
 
@@ -500,9 +528,9 @@ Stored in the `settings` table as key-value pairs.
 |-----|---------|-------|-------------|
 | `day_start_hour` | `0` | A | Hour (0-6) at which a new "day" begins |
 | `default_list_sort` | `"due"` | A | Default sort field for `utd list` |
-| `default_view` | `"week"` | B | Default GUI view on launch: `week` \| `month` \| `day` \| `list` |
-| `notification_enabled` | `true` | B | Master notification toggle |
-| `notification_advance_minutes` | `60` | B | How far in advance to send notification |
+| `default_view` | `"week"` | B+C | Default view on launch: `week` \| `month` \| `day` \| `list` |
+| `notification_enabled` | `true` | C | Master notification toggle |
+| `notification_advance_minutes` | `60` | C | How far in advance to send notification |
 
 Managed via:
 ```
@@ -511,7 +539,7 @@ utd config get day_start_hour
 utd config list
 ```
 
-## 10. Data Management (A)
+## 11. Data Management (A)
 
 ### 10.1 Storage
 - Local SQLite database
@@ -526,7 +554,7 @@ utd config list
 - SQLite file can be directly copied for backup
 - `utd export json` produces a complete snapshot at any time
 
-## 11. Non-Goals (Explicitly Out of Scope)
+## 12. Non-Goals (Explicitly Out of Scope)
 
 - Document/attachment management (use Paperless-ngx)
 - Full-text search
@@ -535,7 +563,8 @@ utd config list
 - Mobile app (Phase A; future via Tauri Mobile)
 - Kanban view (Phase A; may add in future)
 - Quick capture / global hotkey
-- Keyboard shortcuts
 - Natural language input parsing
 - Calendar sync (Google Calendar / Apple Calendar)
 - Email / Telegram notifications (future, behind server component)
+- Habit tracking / streak mechanisms (different product concern)
+- Task dependencies / blocking relationships (project management, not life tracking)

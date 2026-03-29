@@ -21,8 +21,8 @@ Steps 3-4 are critical: they contain transient state (in-progress work, blockers
 ## Philosophy
 
 - **Unix principle**: do one thing well — manage *when* to do things, not *how*
-- **CLI-first**: core library + CLI as the first consumer; GUI layered on top later via Tauri
-- **Hexagonal architecture**: business logic lives in a shared Rust library (`ultra-todo-core`), adapters (CLI, GUI) are thin shells
+- **CLI → TUI → GUI**: three adapter phases, each validating design for the next
+- **Hexagonal architecture**: business logic lives in a shared Rust library (`ultra-todo-core`), adapters (CLI, TUI, GUI) are thin shells
 - Attachments, documents, and financial tracking are delegated to specialized tools
 - External references (URLs) connect tasks to other systems
 
@@ -44,13 +44,13 @@ Steps 3-4 are critical: they contain transient state (in-progress work, blockers
 | [00-agent-roles.md](./00-agent-roles.md) | Agent responsibilities (Spec / Review / Code) and handoff protocol |
 | [01-requirements.md](./01-requirements.md) | Complete requirements specification |
 | [02-data-model.md](./02-data-model.md) | Database schema and entity relationships |
-| [03-architecture.md](./03-architecture.md) | Technical architecture: Cargo workspace, core library, CLI, future GUI |
+| [03-architecture.md](./03-architecture.md) | Technical architecture: Cargo workspace, core library, CLI, TUI, future GUI |
 | [04-milestones.md](./04-milestones.md) | Incremental milestones with CLI-testable acceptance criteria |
 | [05-user-requirements-raw.md](./05-user-requirements-raw.md) | 用户原始需求记录（中文），formal docs 的 source-of-truth 参照 |
 
 ## Key Design Decisions
 
-1. **CLI-first, GUI-second**: Build the complete core + CLI first. GUI (Tauri + React) is a separate future phase that imports the same core library — zero migration cost.
+1. **Three-phase adapter strategy**: CLI (Phase A) → TUI (Phase B) → GUI (Phase C). Each phase is a thin adapter over the same core library. TUI serves as both a terminal-native daily-use interface and a functional wireframe validating information architecture, keyboard shortcuts, and view design for the GUI phase.
 2. **Recurrence model**: Extensible JSON pattern format — simple intervals (every N days/weeks/months/years), weekly on specific days, monthly on day/Nth weekday, yearly on Chinese lunar date. Rolling generation (only the next instance in DB) + virtual projection for date-range queries.
 3. **Anchor modes**: `fixed` (schedule-driven, e.g. annual checkup) vs `floating` (completion-driven, e.g. bed sheets). Calendar-pattern types (weekly/monthly/lunar) are implicitly fixed.
 4. **Three distinct actions**: Complete / Postpone (tracked) / Skip — each with different semantics and history impact
@@ -65,8 +65,15 @@ Phase A: CLI Application (current focus)
   └── Cargo workspace: ultra-todo-core (library) + ultra-todo-cli (binary)
   └── All business logic, fully testable via command line
 
-Phase B: GUI Application (future)
+Phase B: TUI Application (next)
+  └── Add ultra-todo-tui crate (ratatui + crossterm)
+  └── Terminal-native daily-use interface: week/month/day/list views
+  └── Keyboard-driven navigation, validates UX for Phase C
+  └── Doubles as functional wireframe — outputs interaction design doc
+
+Phase C: GUI Application (future)
   └── Add ultra-todo-gui crate (Tauri + React)
   └── Tauri commands = thin wrappers calling ultra-todo-core
   └── Calendar views, system tray, macOS notifications
+  └── Inherits keyboard shortcuts and view design from Phase B
 ```

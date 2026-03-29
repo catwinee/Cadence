@@ -210,7 +210,7 @@ Application settings as key-value pairs.
 | `notification_enabled` | `true` | B | Master notification toggle |
 | `notification_advance_minutes` | `60` | B | How far in advance to send notification |
 
-Phase B keys are defined in the schema from the start but unused by the CLI. This avoids a migration when Phase B begins.
+Phase B+C keys are defined in the schema from the start but unused by the CLI. This avoids a migration when later phases begin.
 
 ## Design Notes
 
