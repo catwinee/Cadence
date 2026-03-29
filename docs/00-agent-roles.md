@@ -66,6 +66,16 @@ If a review finding has an obvious fix, the Review Agent should **describe the p
 
 **Does NOT**: Modify `docs/` (if a spec is unclear or seems wrong, flag it for Spec Agent), make design decisions unilaterally
 
+**Pre-review self-check** — before requesting review or writing handoff, verify ALL of the following:
+
+- [ ] `cargo build` succeeds
+- [ ] `cargo test` — all tests pass
+- [ ] `cargo clippy` — zero warnings
+- [ ] All acceptance criteria from current milestone in `docs/04-milestones.md` pass
+- [ ] `--json` output is valid JSON on every command, including error paths
+- [ ] No `.unwrap()` in production code (excluding `#[cfg(test)]` blocks)
+- [ ] Handoff file `handoff/HANDOFF-code.md` is written and committed to `_handoff` branch via `scripts/handoff.sh write code "<message>"`
+
 ## Workflow
 
 > **Principle**: Insights can originate from any agent (e.g. Review Agent spots a missing requirement), but **only the owning agent writes the change**. If you spot something outside your ownership, describe it clearly in your handoff and let the owner act on it. This keeps accountability clear: Spec Agent is accountable for doc correctness, Review Agent for catching what Spec missed, Code Agent for implementation quality.

@@ -279,6 +279,50 @@ The `--json` flag on every command is critical for automated acceptance testing.
 - Subcommand support matches our command structure perfectly
 - Widely used, well-maintained
 
+## Coding Standards
+
+These are explicit requirements. Review Agent uses them as a checklist; Code Agent must satisfy all before requesting review.
+
+### Build & Lint
+
+| Requirement | Rationale |
+|-------------|-----------|
+| `cargo build` succeeds with zero errors | Obvious |
+| `cargo clippy` produces **zero warnings** | Keeps codebase clean; warnings accumulate fast |
+| `cargo test` — **all tests pass** | Pre-commit gate; no "known failures" allowed |
+
+### Code Quality
+
+| Requirement | Rationale |
+|-------------|-----------|
+| No `.unwrap()` in production code (`crates/*/src/**`, excluding `#[cfg(test)]` blocks) | All errors must propagate via `Result` / `AppError` |
+| Prefer `thiserror` for error types, `?` for propagation | Consistent error handling |
+| Functions that can fail return `Result<T, AppError>` | Uniform error contract |
+
+### Architectural Boundaries
+
+| Layer | Rule |
+|-------|------|
+| **Repo** (`repo/*.rs`) | Pure data access — SQL queries, row mapping. No business logic, no validation. |
+| **Service / App** (`lib.rs`, `services/*.rs`) | Business logic only. No raw SQL, no `rusqlite` types in signatures. Calls repo methods. |
+| **CLI** (`ultra-todo-cli/src/`) | Arg parsing + output formatting only. No business logic. Calls `App` methods. |
+
+### JSON Output
+
+| Requirement | Rationale |
+|-------------|-----------|
+| `--json` output is valid JSON on **every code path**, including errors | Acceptance tests parse JSON; invalid JSON breaks the pipeline |
+| Error responses in `--json` mode follow the envelope defined in `01-requirements.md` §4.9.2 | Consistent structure for automated error-path testing |
+| Non-zero exit code on errors, regardless of output mode | Scripts use `$?` to detect failure |
+
+### Test Expectations
+
+| Requirement | Rationale |
+|-------------|-----------|
+| Unit tests for all core business logic (state transitions, recurrence engine, postpone tracking) | These are correctness-critical; manual testing is insufficient |
+| Use `App::new_in_memory()` for unit tests | Fast, isolated, no filesystem side effects |
+| All acceptance criteria from `docs/04-milestones.md` must pass before requesting review | The milestone isn't done until the spec says it's done |
+
 ## Future: GUI Phase Architecture
 
 When the GUI phase begins, add `crates/ultra-todo-gui/`:

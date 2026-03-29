@@ -2,18 +2,21 @@
 
 A CLI-first personal life tracker built in Rust, designed to manage recurring life events (health checkups, household chores, etc.) with full history tracking, postpone accountability, and flexible scheduling.
 
-## New Agent? Start Here
+## New Agent? Start Here — MANDATORY Onboarding
 
-If you are a newly created agent (any role), follow this onboarding sequence. The user will tell you which role you are (Spec / Review / Code) in their first message.
+If you are a newly created agent (any role), you MUST follow **every step** below in order. Do NOT skip any step. The user will tell you which role you are (Spec / Review / Code) in their first message.
 
 1. **Read this file** (`docs/README.md`) — project overview and document index
-2. **Read `docs/00-agent-roles.md`** — your role, responsibilities, and workflow
-3. **Run `./scripts/handoff.sh read`** — see what previous agents left for you (also dumps files to `handoff/` for human review)
-4. **Read whichever `docs/` files are relevant** to your current task
-5. **Do your work** — update docs, review, or code
-6. **Before ending your session**, write your handoff:
+2. **Read `docs/00-agent-roles.md`** — your role, responsibilities, workflow, and handoff protocol
+3. **Read `scripts/handoff.sh`** — understand the inter-agent communication mechanism (the code IS the documentation for how handoffs work)
+4. **Run `./scripts/handoff.sh read`** — pull all predecessors' handoff files to `handoff/` for review. Read the output to understand in-flight state and blockers.
+5. **Read whichever `docs/` files are relevant** to your current task (see Document Index below; for Code Agent: at minimum `03-architecture.md` and `04-milestones.md`)
+6. **Do your work** — update docs, review, or code
+7. **Before ending your session**, you MUST write your handoff:
    - Create/update `handoff/HANDOFF-<role>.md` (use the template in `00-agent-roles.md`)
    - Run `./scripts/handoff.sh write <role> "<message>"` to persist to `_handoff` branch
+
+Steps 3-4 are critical: they contain transient state (in-progress work, blockers, undocumented decisions) that is NOT in the formal docs.
 
 ## Philosophy
 

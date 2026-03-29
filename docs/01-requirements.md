@@ -241,6 +241,103 @@ utd config list
 - `--json` flag on any command: machine-readable JSON output (for scripting and testing)
 - Overdue tasks are always shown first in listings, with a distinct marker
 
+#### 4.9.1 JSON Output Schema
+
+All `--json` output MUST be valid JSON on every code path, including errors. This is the contract that acceptance tests depend on.
+
+**Task object** (returned by `utd add`, `utd show`, `utd edit`, `utd complete`, `utd cancel`, `utd postpone`; array of these for `utd list`):
+
+```json
+{
+  "id": "550e8400-e29b-41d4-a716-446655440000",
+  "title": "Annual Eye Exam",
+  "description": "Full eye checkup at City Eye Clinic",
+  "parent_id": "optional-parent-uuid",
+  "group": {
+    "id": "group-uuid",
+    "name": "Health",
+    "color": "#e74c3c",
+    "icon": null,
+    "sort_order": 1,
+    "created_at": "2026-03-29T12:00:00Z",
+    "updated_at": "2026-03-29T12:00:00Z"
+  },
+  "status": "pending",
+  "priority": "medium",
+  "tags": ["checkup", "annual"],
+  "notes": "Bring insurance card",
+  "external_url": "https://example.com/appointment",
+  "custom_fields": {"doctor": "Dr. Smith", "location": "Room 302"},
+  "due_at": "2026-04-15T00:00:00Z",
+  "completed_at": null,
+  "postpone_count": 2,
+  "total_postpone_minutes": 20160,
+  "is_overdue": true,
+  "created_at": "2026-03-01T08:00:00Z",
+  "updated_at": "2026-03-29T10:00:00Z"
+}
+```
+
+Key conventions:
+- `group` is a **nested object** (not just a name string), or `null` / absent if ungrouped
+- `due_at`, `completed_at`, `created_at`, `updated_at`: ISO 8601 UTC strings. Date-only user input (e.g. `2026-04-15`) is normalized to `2026-04-15T00:00:00Z` on storage.
+- `custom_fields` values are JSON values (typically strings, but the schema does not restrict type)
+- Optional fields absent from the object use `null` (or are omitted via `skip_serializing_if`)
+- `is_overdue` is computed at query time; never stored
+
+**TaskGroup object** (returned by `utd group add`, `utd group edit`; array for `utd group list`):
+
+```json
+{
+  "id": "group-uuid",
+  "name": "Health",
+  "color": "#e74c3c",
+  "icon": null,
+  "sort_order": 1,
+  "created_at": "2026-03-29T12:00:00Z",
+  "updated_at": "2026-03-29T12:00:00Z"
+}
+```
+
+**DeleteResult object** (returned by `utd delete`):
+
+```json
+{
+  "id": "uuid-of-deleted-task",
+  "title": "Task title",
+  "deleted": true
+}
+```
+
+**Settings** — `utd config list` returns a flat object: `{"day_start_hour": "0", ...}`. `utd config get` returns the value as a plain JSON string.
+
+#### 4.9.2 JSON Error Format
+
+When `--json` is active and an operation fails, the output MUST still be valid JSON (written to **stdout**, not stderr), following this envelope:
+
+```json
+{
+  "error": "Human-readable error message",
+  "code": "ERROR_CODE"
+}
+```
+
+Standard error codes:
+
+| Code | When |
+|------|------|
+| `NOT_FOUND` | Task, group, template, or setting not found |
+| `VALIDATION` | Invalid input (bad priority, missing required field, invalid date format) |
+| `ALREADY_COMPLETED` | Attempting to complete/skip/cancel a task in a terminal state |
+| `DELETE_REQUIRES_CONFIRM` | `utd delete` on a task with children, without `--yes` |
+| `NOTHING_TO_UNDO` | `utd undo` with no undoable operation |
+| `DATABASE` | SQLite error (should be rare) |
+| `INTERNAL` | Unexpected error |
+
+The process exit code MUST be non-zero for errors, regardless of `--json` mode.
+
+Without `--json`, errors are printed to stderr as plain text (current behavior).
+
 ## 5. GUI Interface (B) — Future Phase
 
 These requirements are deferred to the GUI phase. They are documented here for completeness and to ensure the core library API supports them.
