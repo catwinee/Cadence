@@ -8,33 +8,7 @@ The project follows a **Hexagonal Architecture** (Ports and Adapters):
 2. **`ultra-todo-cli`** — Rust binary crate. Thin adapter that parses CLI args (via `clap`) and calls core functions. First consumer of core.
 3. **`ultra-todo-gui`** — (Future) Tauri application. Thin adapter that exposes core functions as Tauri commands. Second consumer of core.
 
-```
-┌──────────────────────────────────────────────────┐
-│                 Consumers (Adapters)              │
-│                                                  │
-│   ┌─────────────────┐    ┌────────────────────┐  │
-│   │ ultra-todo-cli  │    │ ultra-todo-gui     │  │
-│   │ (clap binary)   │    │ (Tauri + React)    │  │
-│   │ Phase A: MVP    │    │ Phase B: Future    │  │
-│   └────────┬────────┘    └────────┬───────────┘  │
-│            │                      │              │
-│            └──────────┬───────────┘              │
-│                       │                          │
-│              ┌────────▼─────────┐                │
-│              │ ultra-todo-core  │                │
-│              │ (Rust library)   │                │
-│              │                  │                │
-│              │  Services        │                │
-│              │  Models          │                │
-│              │  Repository      │                │
-│              │  Migrations      │                │
-│              └────────┬─────────┘                │
-│                       │                          │
-│              ┌────────▼─────────┐                │
-│              │   SQLite DB      │                │
-│              └──────────────────┘                │
-└──────────────────────────────────────────────────┘
-```
+Layering: `ultra-todo-cli` (Phase A) and `ultra-todo-gui` (Phase B, Tauri + React) are thin adapters that both depend on `ultra-todo-core` (Rust library: services, models, repository, migrations). Core owns the SQLite DB connection.
 
 ## Cargo Workspace Layout
 
@@ -217,13 +191,13 @@ Every command supports two output modes:
 ```bash
 # Human-readable
 $ utd list --group Health
- ID       Title              Due         Priority  Status   Postponed
- a1b2c3   Annual Eye Exam    2026-04-15  medium    active   2x (+14d)
- d4e5f6   Blood Work         2026-04-20  high      pending  —
+ ID       Title              Due         Priority  Status    Postponed
+ a1b2c3   Annual Eye Exam    2026-04-15  medium    [OVERDUE] 2x (+14d)
+ d4e5f6   Blood Work         2026-04-20  high      pending   —
 
 # Machine-readable
 $ utd list --group Health --json
-[{"id":"a1b2c3","title":"Annual Eye Exam","due_at":"2026-04-15T00:00:00Z",...}]
+[{"id":"a1b2c3","title":"Annual Eye Exam","due_at":"2026-04-15T00:00:00Z","status":"pending","is_overdue":true,...}]
 ```
 
 ## Database

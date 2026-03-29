@@ -60,39 +60,26 @@ This document defines the responsibilities of three agents collaborating on Ultr
 
 **Does NOT**: Modify `docs/` (if a spec is unclear or seems wrong, flag it for Spec Agent), make design decisions unilaterally
 
+### Role Overlap
+
+The three roles have distinct **focus areas** but are not rigid silos:
+
+- **Review Agent may also spec**: When reviewing docs, the Review Agent often identifies missing requirements, ambiguous wording, or implicit user decisions that were never formalised. It should capture these as review findings and, when the fix is obvious, suggest the specific wording. The Spec Agent applies the changes, but the insight originates from Review.
+- **Spec Agent may also review**: When updating docs after a review round, the Spec Agent naturally re-reads and cross-checks the full document set. If it spots inconsistencies that the Review Agent missed, it should fix them directly (it owns `docs/`).
+- **The difference is accountability**: Spec Agent is accountable for doc correctness; Review Agent is accountable for catching what Spec Agent missed. Both look at the same documents, but from different angles — author vs auditor.
+
+This overlap is intentional. The user's intent can surface in conversation with any agent. Every agent should capture such implicit information into the handoff or flag it for the appropriate owner, rather than letting it be lost when the session ends.
+
 ## Workflow
 
-```
-User
-  │
-  │ (discusses requirements)
-  ▼
-Spec Agent ──── writes/updates ────► docs/
-  │                                    │
-  │                                    │ (Review Agent reviews docs)
-  │                                    ▼
-  │                              Review Agent ── approve / request changes ──► Spec Agent
-  │                                    │
-  │                                    │ (once docs approved)
-  │                                    ▼
-  │                              Code Agent ──── reads docs, implements ───► crates/
-  │                                    │
-  │                                    │ (Code Agent self-tests with acceptance criteria)
-  │                                    ▼
-  │                              Review Agent ── code review ──► Code Agent (fix issues)
-  │                                    │
-  │                                    │ (once code approved)
-  │                                    ▼
-  │                              Spec Agent ──── runs acceptance tests ───► pass/fail
-  │                                    │
-  │                                    │ (if pass)
-  │                                    ▼
-  │                              Milestone complete ✓
-  │
-  │ (next milestone or requirement change)
-  ▼
- (cycle repeats)
-```
+1. User discusses requirements with **Spec Agent**, who writes/updates `docs/`
+2. **Review Agent** reviews docs → approve or request changes → Spec Agent fixes
+3. Once docs approved, **Code Agent** reads docs and implements → `crates/`
+4. Code Agent self-tests with acceptance criteria
+5. **Review Agent** code-reviews → Code Agent fixes
+6. Once code approved, **Spec Agent** runs acceptance tests → pass/fail
+7. If pass → milestone complete. If fail → Spec Agent files failures, Code Agent fixes, return to step 5.
+8. Cycle repeats for next milestone or requirement change.
 
 ### Per-Milestone Cycle
 
@@ -112,15 +99,17 @@ Spec Agent ──── writes/updates ────► docs/
 
 ## Handoff Protocol
 
-Agents communicate state via a dedicated `_handoff` git branch (orphan, separate from `main`). Each agent maintains its own handoff file: `HANDOFF-spec.md`, `HANDOFF-review.md`, `HANDOFF-code.md`.
+Agents communicate state via handoff files in the `handoff/` directory. Each agent maintains its own file: `handoff/HANDOFF-spec.md`, `handoff/HANDOFF-review.md`, `handoff/HANDOFF-code.md`.
+
+The `handoff/` directory is **`.gitignore`d** — it is not tracked on `main` and will not be pushed to the remote. Files are persisted on the `_handoff` orphan branch via `scripts/handoff.sh`. The `read` command dumps files from the branch to `handoff/` on disk so humans can review them in the file system or IDE.
 
 ### Why
 
-When an agent session ends (context limit or task completion), the replacement agent needs to recover not just the formal docs, but the **in-flight state** — what's in progress, what's blocked, what decisions haven't yet been formalised into docs. The handoff files capture this transient state.
+When an agent session ends (context limit or task completion), the replacement agent needs to recover not just the formal docs, but the **in-flight state** — what's in progress, what's blocked, what decisions haven't yet been formalised into docs. The handoff files capture this transient state. Humans can also review them to understand agent coordination.
 
 ### How
 
-All operations use `scripts/handoff.sh` — no manual git branch switching required:
+All operations use `scripts/handoff.sh`:
 
 ```bash
 # Read all handoff files (do this at session start)
@@ -130,7 +119,7 @@ All operations use `scripts/handoff.sh` — no manual git branch switching requi
 ./scripts/handoff.sh read code
 
 # Write your handoff (do this before session ends)
-#   1. Write/update HANDOFF-<role>.md in the working directory
+#   1. Create/update handoff/HANDOFF-<role>.md in the working directory
 #   2. Commit it to _handoff branch:
 ./scripts/handoff.sh write <role> "<summary message>"
 
@@ -168,13 +157,21 @@ Last updated: YYYY-MM-DD
 
 ## Context Recovery Guide
 
-When any agent is replaced (new conversation due to context limits), the replacement should:
+When any agent is replaced (new conversation due to context limits), follow this canonical sequence:
 
-| Agent | Recovery steps |
-|-------|---------------|
-| **Spec** | 1. `./scripts/handoff.sh read` — check predecessor's state. 2. Read all `docs/*.md`. 3. Read this file. 4. Ask the user which milestone is current and if there are pending requirement changes. |
-| **Review** | 1. `./scripts/handoff.sh read` — check predecessor's state. 2. Read all `docs/*.md`. 3. Read this file. 4. Read the current state of `crates/` to understand what's implemented. 5. Check git log for recent changes. |
-| **Code** | 1. `./scripts/handoff.sh read` — check predecessor's state. 2. Read all `docs/*.md`. 3. Read this file. 4. Run `cargo build && cargo test`. 5. Read `docs/04-milestones.md` to find the current milestone. 6. Check git log for what's already been done. |
+**Shared steps (all roles):**
+1. Read `docs/README.md` — project overview and onboarding flow
+2. Read `docs/00-agent-roles.md` (this file) — your role and workflow
+3. Read `scripts/handoff.sh` — understand the communication mechanism (code is documentation)
+4. Run `./scripts/handoff.sh read` — see predecessors' in-flight state and blockers
+
+**Then, role-specific:**
+
+| Agent | Additional steps |
+|-------|-----------------|
+| **Spec** | 5. Read all `docs/*.md`. 6. Ask user which milestone is current and if there are pending requirement changes. |
+| **Review** | 5. Read all `docs/*.md`. 6. Read the current state of `crates/` to understand what's implemented. 7. Check `git log` for recent changes. |
+| **Code** | 5. Read `docs/03-architecture.md` + `docs/04-milestones.md`. 6. Run `cargo build && cargo test`. 7. Check `git log` for what's already been done. |
 
 ## File Ownership
 
@@ -186,4 +183,12 @@ When any agent is replaced (new conversation due to context limits), the replace
 | `Cargo.toml` (workspace) | Code Agent | Must match `docs/03-architecture.md` |
 | `tests/` | Spec Agent writes acceptance scripts; Code Agent writes unit/integration tests |
 | `scripts/handoff.sh` | Shared | All agents execute; modify only if protocol changes |
-| `_handoff` branch | Each agent owns `HANDOFF-<role>.md` | Other agents read only |
+| `handoff/` (.gitignored) | Each agent owns `HANDOFF-<role>.md` | Other agents and humans read; not pushed to remote |
+
+## Git Commit Policy
+
+- **Spec Agent**: commits doc changes to `main` when a batch of updates is complete (e.g. after resolving review issues). Ask the user before committing.
+- **Code Agent**: commits code to `main` (or a feature branch if the user prefers) at each milestone. Ask the user before committing.
+- **Review Agent**: typically does not commit to `main`; review findings go into the handoff. May commit infrastructure changes (e.g. scripts, .gitignore) when the user approves.
+- **All agents**: write their handoff to `_handoff` branch (via `handoff.sh write`) before ending a session. This is separate from `main` commits.
+- **Never push** the `_handoff` branch to remote. `git push origin main` is the normal workflow.

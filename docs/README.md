@@ -2,6 +2,19 @@
 
 A CLI-first personal life tracker built in Rust, designed to manage recurring life events (health checkups, household chores, etc.) with full history tracking, postpone accountability, and flexible scheduling.
 
+## New Agent? Start Here
+
+If you are a newly created agent (any role), follow this onboarding sequence. The user will tell you which role you are (Spec / Review / Code) in their first message.
+
+1. **Read this file** (`docs/README.md`) — project overview and document index
+2. **Read `docs/00-agent-roles.md`** — your role, responsibilities, and workflow
+3. **Run `./scripts/handoff.sh read`** — see what previous agents left for you (also dumps files to `handoff/` for human review)
+4. **Read whichever `docs/` files are relevant** to your current task
+5. **Do your work** — update docs, review, or code
+6. **Before ending your session**, write your handoff:
+   - Create/update `handoff/HANDOFF-<role>.md` (use the template in `00-agent-roles.md`)
+   - Run `./scripts/handoff.sh write <role> "<message>"` to persist to `_handoff` branch
+
 ## Philosophy
 
 - **Unix principle**: do one thing well — manage *when* to do things, not *how*
@@ -29,7 +42,7 @@ A CLI-first personal life tracker built in Rust, designed to manage recurring li
 | [02-data-model.md](./02-data-model.md) | Database schema and entity relationships |
 | [03-architecture.md](./03-architecture.md) | Technical architecture: Cargo workspace, core library, CLI, future GUI |
 | [04-milestones.md](./04-milestones.md) | Incremental milestones with CLI-testable acceptance criteria |
-| [05-user-requirements-raw.md](./05-user-requirements-raw.md) | 用户原始需求记录（中文），供 Review Agent 对比审核 |
+| [05-user-requirements-raw.md](./05-user-requirements-raw.md) | 用户原始需求记录（中文），formal docs 的 source-of-truth 参照 |
 
 ## Key Design Decisions
 

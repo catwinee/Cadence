@@ -9,30 +9,15 @@ All data is stored in a single SQLite database file. This schema is defined in `
 - **Default location**: `~/.local/share/ultra-todo/ultra-todo.db` (XDG compliant)
 - **Override**: `--db <path>` CLI flag or `ULTRA_TODO_DB` environment variable
 
-## Entity Relationship Diagram
+## Entity Relationships
 
-```
-┌──────────────┐     ┌──────────────────┐
-│ task_groups   │◄────│ tasks            │
-└──────────────┘  1:N └───────┬──────────┘
-                              │ 1:N (self-ref, parent_id)
-                              │
-                  ┌───────────┼───────────┐
-                  │           │           │
-           ┌──────▼───┐ ┌────▼─────┐ ┌───▼────────────┐
-           │ postpone  │ │ task     │ │ recurrence     │
-           │ _records  │ │ _history │ │ _rules         │
-           └──────────┘ └──────────┘ └────────────────┘
-
-┌──────────────────┐     ┌──────────────────────┐
-│ task_templates    │◄────│ task_template_items   │
-└──────────────────┘ 1:N └──────────────────────┘
-                              │ (self-ref, parent_item_id)
-
-┌──────────────┐
-│ settings     │  (key-value store)
-└──────────────┘
-```
+- `task_groups` 1:N `tasks` (via `tasks.group_id`)
+- `tasks` self-referencing 1:N (via `tasks.parent_id`, tree structure)
+- `tasks` 1:N `postpone_records`, `task_history` (via `task_id`, cascade delete)
+- `tasks` N:1 `recurrence_rules` (via `tasks.recurrence_rule_id`)
+- `task_templates` 1:N `task_template_items` (via `template_id`, cascade delete)
+- `task_template_items` self-referencing (via `parent_item_id`, tree structure)
+- `settings` — standalone key-value store, no FKs
 
 ## Tables
 
@@ -63,7 +48,7 @@ Core entity representing a single task or task instance.
 | description | TEXT | | Optional longer description |
 | parent_id | TEXT | FK → tasks(id) ON DELETE CASCADE | Parent task (tree structure) |
 | group_id | TEXT | FK → task_groups(id) ON DELETE SET NULL | Color-coded group |
-| status | TEXT | NOT NULL DEFAULT 'pending' | `pending` \| `active` \| `overdue` \| `completed` \| `skipped` \| `cancelled` |
+| status | TEXT | NOT NULL DEFAULT 'pending' | `pending` \| `completed` \| `skipped` \| `cancelled` (overdue is computed at query time, not stored) |
 | priority | TEXT | NOT NULL DEFAULT 'none' | `none` \| `low` \| `medium` \| `high` \| `urgent` |
 | tags | TEXT | | JSON array of strings, e.g. `["health","eyes"]` |
 | notes | TEXT | | Freeform notes |
@@ -79,7 +64,7 @@ Core entity representing a single task or task instance.
 | updated_at | TEXT | NOT NULL | ISO 8601 UTC |
 
 **Indexes:**
-- `idx_tasks_status` on `(status)` — filter active/overdue tasks
+- `idx_tasks_status` on `(status)` — filter by stored status (pending, completed, etc.)
 - `idx_tasks_due_at` on `(due_at)` — calendar queries
 - `idx_tasks_parent_id` on `(parent_id)` — subtask lookups
 - `idx_tasks_group_id` on `(group_id)` — group filtering
@@ -186,12 +171,15 @@ Application settings as key-value pairs.
 
 **Predefined keys:**
 
-| Key | Default | Description |
-|-----|---------|-------------|
-| `day_start_hour` | `0` | Hour (0-6) at which a new "day" begins |
-| `default_view` | `"week"` | View shown on launch: `week` \| `month` \| `day` \| `list` |
-| `notification_enabled` | `true` | Master notification toggle |
-| `notification_advance_minutes` | `60` | How far in advance to notify |
+| Key | Default | Phase | Description |
+|-----|---------|-------|-------------|
+| `day_start_hour` | `0` | A | Hour (0-6) at which a new "day" begins (affects overdue computation) |
+| `default_list_sort` | `"due"` | A | Default sort field for `utd list` |
+| `default_view` | `"week"` | B | Default GUI view on launch: `week` \| `month` \| `day` \| `list` |
+| `notification_enabled` | `true` | B | Master notification toggle |
+| `notification_advance_minutes` | `60` | B | How far in advance to send notification |
+
+Phase B keys are defined in the schema from the start but unused by the CLI. This avoids a migration when Phase B begins.
 
 ## Design Notes
 
@@ -207,9 +195,14 @@ Custom fields use a JSON column (`custom_fields TEXT`) rather than an EAV (Entit
 
 `tasks.postpone_count` and `tasks.total_postpone_minutes` are denormalized from `postpone_records`. They exist for quick display without aggregation queries. They are updated transactionally alongside `postpone_records` inserts.
 
-### Soft Delete vs Hard Delete
+### Cancel vs Delete
 
-Tasks are **never hard-deleted** by default. Cancellation sets `status = 'cancelled'`. A periodic cleanup or explicit "purge" action can remove very old cancelled tasks if needed.
+Two distinct operations exist:
+
+- **Cancel** (`utd cancel`): Sets `status = 'cancelled'`. Task stays in the database. History is preserved. This is the **default way to dismiss a task** — it shows up in `utd list --all` and `utd history`.
+- **Delete** (`utd delete`): Hard-removes the task row from the database. `ON DELETE CASCADE` removes children and associated `postpone_records` and `task_history` entries. This is a **destructive escape hatch** for removing test data, duplicates, or mistakes. Not reversible via `utd undo`.
+
+In normal usage, tasks should be cancelled, not deleted. Delete is reserved for data hygiene.
 
 ### Tree Integrity
 

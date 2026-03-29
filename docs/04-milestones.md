@@ -155,13 +155,14 @@ utd show "$T4" --json | jq -e '.total_postpone_minutes > 0'
 # History shows all events
 utd history --task "$T4" --json | jq -e '[.[] | select(.action=="postponed")] | length == 2'
 
-# Overdue detection
+# Overdue detection (computed, not stored)
 T5=$(utd add "Overdue task" --due 2020-01-01 --json | jq -r '.id')
-utd show "$T5" --json | jq -e '.status == "overdue"'
+utd show "$T5" --json | jq -e '.status == "pending"'       # stored status is still pending
+utd show "$T5" --json | jq -e '.is_overdue == true'         # computed flag
 utd list --overdue --json | jq -e 'length >= 1'
 
 # Overdue sorts first in list
-utd list --json | jq -e '.[0].status == "overdue"'
+utd list --json | jq -e '.[0].is_overdue == true'
 
 # Cannot complete an already-completed task
 utd complete "$T1"

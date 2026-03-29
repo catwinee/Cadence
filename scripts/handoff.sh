@@ -2,6 +2,7 @@
 set -euo pipefail
 
 HANDOFF_BRANCH="_handoff"
+HANDOFF_DIR="handoff"
 VALID_ROLES=("spec" "review" "code")
 
 # ── helpers ────────────────────────────────────────────────────────────────────
@@ -74,22 +75,27 @@ EOF
 cmd_read() {
   branch_exists || die "Branch '$HANDOFF_BRANCH' does not exist. Run '$0 init' first."
 
+  mkdir -p "$HANDOFF_DIR"
+
   if [[ $# -eq 0 ]]; then
-    # Read all handoff files
     for role in "${VALID_ROLES[@]}"; do
       local file="HANDOFF-${role}.md"
       if git cat-file -e "${HANDOFF_BRANCH}:${file}" 2>/dev/null; then
+        git show "${HANDOFF_BRANCH}:${file}" > "${HANDOFF_DIR}/${file}"
         echo "━━━ ${file} ━━━"
-        git show "${HANDOFF_BRANCH}:${file}"
+        cat "${HANDOFF_DIR}/${file}"
         echo ""
       fi
     done
+    info "Files written to ${HANDOFF_DIR}/ for human review."
   else
     validate_role "$1"
     local file="HANDOFF-${1}.md"
     git cat-file -e "${HANDOFF_BRANCH}:${file}" 2>/dev/null \
       || die "File '$file' not found on branch '$HANDOFF_BRANCH'."
-    git show "${HANDOFF_BRANCH}:${file}"
+    git show "${HANDOFF_BRANCH}:${file}" > "${HANDOFF_DIR}/${file}"
+    cat "${HANDOFF_DIR}/${file}"
+    info "File written to ${HANDOFF_DIR}/${file}"
   fi
 }
 
@@ -102,7 +108,7 @@ cmd_write() {
   local message="$1"; shift
 
   local file="HANDOFF-${role}.md"
-  local source_path="$file"
+  local source_path="${HANDOFF_DIR}/${file}"
 
   # Optional: --file <path> to read from a different location
   while [[ $# -gt 0 ]]; do
@@ -112,13 +118,14 @@ cmd_write() {
     esac
   done
 
-  [[ -f "$source_path" ]] || die "File '$source_path' not found in working directory."
+  [[ -f "$source_path" ]] || die "File '$source_path' not found. Create it first, then run this command."
 
   local content
   content=$(cat "$source_path")
   _commit_file "$file" "$content" "handoff(${role}): ${message}"
 
   info "Committed '$file' to '$HANDOFF_BRANCH': ${message}"
+  info "Working copy retained at '$source_path' for human review."
 }
 
 cmd_log() {
@@ -174,17 +181,20 @@ Usage: $0 <command> [args]
 
 Commands:
   init                         Create the orphan '$HANDOFF_BRANCH' branch (one-time setup)
-  read  [spec|review|code]     Read handoff file(s) from '$HANDOFF_BRANCH' (no branch switch)
-  write <role> "<message>"     Commit HANDOFF-<role>.md to '$HANDOFF_BRANCH'
+  read  [spec|review|code]     Read handoff(s) from '$HANDOFF_BRANCH' and dump to ${HANDOFF_DIR}/
+  write <role> "<message>"     Commit ${HANDOFF_DIR}/HANDOFF-<role>.md to '$HANDOFF_BRANCH'
   log   [--limit N]            Show handoff commit history (default: last 20)
 
 Roles: ${VALID_ROLES[*]}
+
+The '${HANDOFF_DIR}/' directory is .gitignored (not tracked on main).
+'read' dumps files there for human review; 'write' commits them to '${HANDOFF_BRANCH}' for persistence.
 
 Examples:
   $0 init
   $0 read                     # read all handoff files
   $0 read code                # read Code Agent's handoff only
-  $0 write spec "requirements v1 finalised"
+  $0 write spec "requirements v1 finalised"  # reads from ${HANDOFF_DIR}/HANDOFF-spec.md
   $0 log --limit 5
 EOF
 }

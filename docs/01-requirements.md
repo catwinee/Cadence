@@ -53,33 +53,32 @@ Tasks belong to a **group** (one-to-one relationship). Groups provide:
 
 ### 2.4 Status and State Machine (A)
 
-```
-                 ┌─────────┐
-          ┌──────│ pending  │──────┐
-          │      └────┬────┘      │
-          │           │ (due date │
-          │           │ reached)  │
-          │      ┌────▼────┐      │
-          │      │  active  │      │
-          │      └────┬────┘      │
-          │           │ (due date │
-          │           │ passed)   │
-          │      ┌────▼────┐      │
-          ├──────│ overdue  │──────┤
-          │      └────┬────┘      │
-          │           │           │
-    ┌─────▼───┐ ┌────▼────┐ ┌───▼──────┐
-    │completed│ │ skipped  │ │cancelled │
-    └─────────┘ └─────────┘ └──────────┘
-```
+#### Stored States (in DB)
 
-State transitions:
-- **pending → active**: automatic, when current time enters the "due window"
-- **active → overdue**: automatic, when due date passes
-- **pending/active/overdue → completed**: user marks as done
-- **pending/active/overdue → skipped**: user skips this instance (recurring tasks only)
-- **pending/active/overdue → cancelled**: user cancels the task
-- **postpone**: not a state change — modifies `due_at` and logs a postpone record; task remains in its current state
+Four stored states:
+- **pending**: task exists and has not been resolved
+- **completed**: user marked as done
+- **skipped**: user intentionally skipped this cycle (recurring tasks)
+- **cancelled**: user dismissed the task permanently
+
+#### Computed Display Status
+
+- **overdue**: any `pending` task whose `due_at < now` (adjusted for `day_start_hour` setting). This is **not stored in the database** — it is computed at query time. In listings and `utd show`, overdue tasks display with an `[OVERDUE]` marker.
+
+This lazy evaluation approach is chosen because the CLI has no background process to eagerly update statuses. Every CLI invocation computes the effective display status from `(stored_status, due_at, now)`.
+
+#### State Transitions
+
+- **pending → completed**: user runs `utd complete`
+- **pending → skipped**: user runs `utd skip` (recurring tasks only)
+- **pending → cancelled**: user runs `utd cancel`
+- **postpone**: not a state change — modifies `due_at` and logs a postpone record; task remains `pending`
+
+Terminal states (`completed`, `skipped`, `cancelled`) cannot be transitioned out of, except via `utd undo`.
+
+#### Phase B Note
+
+The GUI phase may introduce an `active` display state (e.g. "due within the next N hours") for notification triggering. This would also be computed, not stored, and would not affect the core state machine.
 
 ### 2.5 Three Core Operations (A)
 
@@ -142,15 +141,29 @@ Example with "every 2 weeks", anchor March 1:
 
 ```
 utd add <title> [options]          Create a task
-utd edit <id> [options]            Edit a task's fields
-utd delete <id>                    Delete a task (with confirmation if it has children)
+  --due <date>                     Due date (ISO 8601 or YYYY-MM-DD)
+  --priority <p>                   none | low | medium | high | urgent
+  --group <name>                   Assign to a group
+  --tags <t1,t2,...>               Comma-separated tags
+  --notes <text>                   Freeform notes
+  --url <url>                      External URL reference
+  --custom-field <key=value>       User-defined field (repeatable)
+  --parent <id>                    Create as subtask of <id>
+  --recur <interval>               Recurrence interval (e.g. "2 weeks", "1 year")
+  --anchor <fixed|floating>        Anchor mode (requires --recur)
+utd edit <id> [options]            Edit a task's fields (same options as add)
 utd show <id>                      Show full task detail including history
 utd complete <id>                  Mark task as completed
-utd skip <id>                      Skip this instance
-utd cancel <id>                    Cancel a task
+utd skip <id>                      Skip this instance (recurring tasks)
+utd cancel <id>                    Soft-delete: set status to cancelled (preserves history)
+utd delete <id>                    Hard-delete: permanently remove from DB (for data hygiene)
 utd postpone <id> --to <date> [--reason <text>]
 utd undo                           Undo the last operation
 ```
+
+**`cancel` vs `delete`**: These are distinct operations.
+- **`cancel`** sets `status = 'cancelled'`. The task remains in the database and its history is preserved. Use for tasks you've decided not to do. Visible in `utd list --all` and `utd history`. This is the normal way to dismiss a task.
+- **`delete`** permanently removes the task and its children (`ON DELETE CASCADE`) from the database. History entries for the task are also removed. Use only for erroneous entries, test data, or duplicates. Requires `--yes` confirmation if the task has children.
 
 ### 4.2 List & Filter Commands
 
@@ -232,6 +245,8 @@ utd config list
 
 These requirements are deferred to the GUI phase. They are documented here for completeness and to ensure the core library API supports them.
 
+> **Phase A notification gap**: The CLI has no background process and therefore **no push notifications**. In Phase A, the user must actively run `utd list` or `utd list --overdue` to check for due/overdue tasks. Proactive notifications (system tray, macOS Notification Center) arrive in Phase B with the GUI.
+
 ### 5.1 Views
 
 - **Week view** (primary): 7-day grid, tasks on due dates, overdue floats to today
@@ -260,11 +275,12 @@ These requirements are deferred to the GUI phase. They are documented here for c
 ## 6. Overdue Task Handling (A+B)
 
 Core behavior (applies to both CLI and GUI):
-- Tasks past their `due_at` with status `pending` or `active` are automatically marked `overdue`
+- A task is **overdue** when `status == "pending"` and `due_at < now` (adjusted for `day_start_hour`)
+- Overdue is a **computed display property**, not a stored status (see §2.4)
 - Overdue tasks sort to the top in all listings
 - Batch processing: `utd list --overdue` shows all overdue tasks; batch skip/postpone via scripting
 
-CLI-specific:
+CLI-specific (A):
 - `utd list` always shows overdue tasks first with a red `[OVERDUE]` marker
 - `utd list --overdue` filters to overdue only
 
@@ -274,7 +290,8 @@ GUI-specific (Phase B):
 
 ## 7. Undo (A)
 
-- `utd undo` reverts the last destructive operation (complete, skip, cancel, postpone, delete)
+- `utd undo` reverts the last reversible operation (complete, skip, cancel, postpone)
+- **`delete` is NOT undoable** — it hard-removes data from the DB. The CLI warns before executing.
 - Only the single most recent operation is undoable (not a full undo stack)
 - Undo restores the task's previous state and removes the corresponding history entry
 - If no undoable operation exists, prints a message
@@ -297,15 +314,19 @@ Annual Checkup (day 0)
 └── Blood Work Follow-up (day +30)
 ```
 
+**Templates and recurrence**: Templates create **one-shot task instances**, not recurring tasks. If the user wants an annual checkup every year, they activate the template manually each year. Combining templates with automatic recurrence (e.g. "activate this template every 12 months") is a potential future enhancement but is out of scope for Phase A.
+
 ## 9. Settings (A)
 
 Stored in the `settings` table as key-value pairs.
 
-| Key | Default | Description |
-|-----|---------|-------------|
-| `day_start_hour` | `0` | Hour (0-6) at which a new "day" begins |
-| `default_list_sort` | `"due"` | Default sort field for `utd list` |
-| `notification_advance_minutes` | `60` | (Used in GUI phase) How far in advance to notify |
+| Key | Default | Phase | Description |
+|-----|---------|-------|-------------|
+| `day_start_hour` | `0` | A | Hour (0-6) at which a new "day" begins |
+| `default_list_sort` | `"due"` | A | Default sort field for `utd list` |
+| `default_view` | `"week"` | B | Default GUI view on launch: `week` \| `month` \| `day` \| `list` |
+| `notification_enabled` | `true` | B | Master notification toggle |
+| `notification_advance_minutes` | `60` | B | How far in advance to send notification |
 
 Managed via:
 ```
@@ -322,8 +343,8 @@ utd config list
 - Default location: `~/.local/share/ultra-todo/ultra-todo.db` (XDG compliant)
 
 ### 10.2 Export
-- **JSON**: `utd export json` — full data export for backup and migration
-- **iCal (.ics)**: `utd export ical` — tasks mapped to VTODO entries for calendar import
+- **JSON**: `utd export json` — full data export for backup and migration. This is the **user-required** export format (user asked for "standard format" backup).
+- **iCal (.ics)**: `utd export ical` — tasks mapped to VTODO entries for calendar import. This is a **Spec Agent recommendation** accepted by the user as a nice-to-have; lower priority than JSON.
 
 ### 10.3 Backup
 - SQLite file can be directly copied for backup
@@ -332,8 +353,13 @@ utd config list
 ## 11. Non-Goals (Explicitly Out of Scope)
 
 - Document/attachment management (use Paperless-ngx)
+- Full-text search
 - Financial tracking / subscription cost analysis
 - Multi-user / collaboration / sharing
+- Mobile app (Phase A; future via Tauri Mobile)
+- Kanban view (Phase A; may add in future)
+- Quick capture / global hotkey
+- Keyboard shortcuts
 - Natural language input parsing
 - Calendar sync (Google Calendar / Apple Calendar)
 - Email / Telegram notifications (future, behind server component)

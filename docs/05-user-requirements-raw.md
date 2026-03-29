@@ -1,6 +1,6 @@
 # 用户原始需求记录
 
-本文档以中文自然语言记录用户在需求讨论过程中的所有表述和决策，供 Agent B 对比审核 `01-requirements.md` 至 `04-milestones.md` 是否忠实还原了用户意图。
+本文档以中文自然语言记录用户在需求讨论过程中的所有表述和决策。它是 formal docs（`01` 到 `04`）的 **source of truth 参照**——当 formal docs 与本文档冲突时，以本文档（即用户原话）为准，应由 Spec Agent 修正 formal docs。
 
 ---
 

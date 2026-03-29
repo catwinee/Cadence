@@ -1,5 +1,5 @@
-# Agent handoff files (managed on _handoff branch, not tracked on main)
-HANDOFF-*.md
+# Agent handoff files (on disk for human review, persisted on _handoff branch)
+handoff/
 
 # Build artifacts
 target/
