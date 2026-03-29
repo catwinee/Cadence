@@ -117,6 +117,10 @@ impl App {
             due_at.as_deref(),
         )?;
 
+        let history_id = uuid::Uuid::new_v4().to_string();
+        let now_for_history = self.now_str();
+        repo::history_repo::insert(&self.conn, &history_id, &id, "created", None, &now_for_history)?;
+
         if let Some(ref pattern_str) = input.recurrence_pattern {
             let mut pattern = models::recurrence::parse_recurrence_pattern(pattern_str)
                 .map_err(AppError::Validation)?;
@@ -682,12 +686,26 @@ impl App {
         Ok(projections)
     }
 
-    // ── History ──────────────────────────────────────────────────────────
+    // ── History & Statistics ─────────────────────────────────────────────
 
     pub fn get_task_history(&self, task_id: &str) -> Result<Vec<TaskHistoryEntry>> {
-        // Verify task exists
         self.get_task(task_id)?;
         repo::history_repo::list_by_task(&self.conn, task_id)
+    }
+
+    pub fn list_history(&self, filter: HistoryFilter) -> Result<Vec<TaskHistoryEntry>> {
+        repo::history_repo::list_filtered(&self.conn, &filter)
+    }
+
+    pub fn get_stats(&self, group: Option<&str>) -> Result<TaskStats> {
+        repo::history_repo::get_stats(&self.conn, group)
+    }
+
+    pub fn get_task_with_history(&self, id: &str) -> Result<Task> {
+        let mut task = self.get_task(id)?;
+        let history = repo::history_repo::list_by_task(&self.conn, id)?;
+        task.history = Some(history);
+        Ok(task)
     }
 
     // ── Settings ─────────────────────────────────────────────────────

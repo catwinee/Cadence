@@ -61,6 +61,11 @@ mod pattern_parsing {
     }
 
     #[test]
+    fn invalid_weekday_in_monthly_nth_rejected() {
+        assert!(parse_recurrence_pattern("monthly first xyz").is_err());
+    }
+
+    #[test]
     fn yearly_lunar() {
         let p = parse_recurrence_pattern("yearly lunar 8-15").unwrap();
         assert_eq!(p, RecurrencePattern::YearlyLunar { month: 8, day: 15, leap_month: false });

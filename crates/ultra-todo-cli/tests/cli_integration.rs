@@ -576,3 +576,121 @@ fn upcoming_with_monthly_pattern() {
     let payday: Vec<_> = projections.iter().filter(|p| p["title"].as_str() == Some("Payday")).collect();
     assert_eq!(payday.len(), 8, "Expected 8 monthly projections (May-Dec)");
 }
+
+// ── A6: History & Statistics ─────────────────────────────────────────
+
+#[test]
+fn history_shows_all_events() {
+    let (_f, db) = fresh_db();
+    run_ok(&db, &["group", "add", "Health", "--color", "#00ff00"]);
+    let t1 = run_ok(&db, &["add", "Task X", "--group", "Health", "--due", "2026-04-01"]);
+    let t1_id = t1["id"].as_str().unwrap();
+    run_ok(&db, &["complete", t1_id]);
+    let t2 = run_ok(&db, &["add", "Task Y", "--group", "Health", "--due", "2026-04-05"]);
+    let t2_id = t2["id"].as_str().unwrap();
+    run_ok(&db, &["postpone", t2_id, "--to", "2026-04-10", "--reason", "busy"]);
+    run_ok(&db, &["skip", t2_id]);
+
+    let history: Vec<Value> = serde_json::from_value(run_ok(&db, &["history"])).unwrap();
+    assert!(history.len() >= 5, "expected >= 5 events, got {}", history.len());
+}
+
+#[test]
+fn history_filter_by_action() {
+    let (_f, db) = fresh_db();
+    let t = run_ok(&db, &["add", "Act", "--due", "2026-04-01"]);
+    let tid = t["id"].as_str().unwrap();
+    run_ok(&db, &["complete", tid]);
+
+    let completed: Vec<Value> = serde_json::from_value(
+        run_ok(&db, &["history", "--action", "completed"])
+    ).unwrap();
+    assert!(completed.len() >= 1);
+    assert!(completed.iter().all(|e| e["action"] == "completed"));
+
+    let postponed: Vec<Value> = serde_json::from_value(
+        run_ok(&db, &["history", "--action", "postponed"])
+    ).unwrap();
+    assert_eq!(postponed.len(), 0);
+}
+
+#[test]
+fn history_filter_by_task() {
+    let (_f, db) = fresh_db();
+    let t1 = run_ok(&db, &["add", "TX", "--due", "2026-04-01"]);
+    let t1_id = t1["id"].as_str().unwrap();
+    run_ok(&db, &["complete", t1_id]);
+    let t2 = run_ok(&db, &["add", "TY", "--due", "2026-04-05"]);
+    let t2_id = t2["id"].as_str().unwrap();
+    run_ok(&db, &["postpone", t2_id, "--to", "2026-04-10", "--reason", "busy"]);
+    run_ok(&db, &["skip", t2_id]);
+
+    let t2_hist: Vec<Value> = serde_json::from_value(
+        run_ok(&db, &["history", "--task", t2_id])
+    ).unwrap();
+    assert!(t2_hist.len() >= 3, "expected >= 3, got {}", t2_hist.len());
+}
+
+#[test]
+fn history_filter_by_group() {
+    let (_f, db) = fresh_db();
+    run_ok(&db, &["group", "add", "Health", "--color", "#00ff00"]);
+    run_ok(&db, &["add", "H1", "--group", "Health", "--due", "2026-04-01"]);
+
+    let health: Vec<Value> = serde_json::from_value(
+        run_ok(&db, &["history", "--group", "Health"])
+    ).unwrap();
+    assert!(health.len() >= 1);
+}
+
+#[test]
+fn history_filter_by_date_range() {
+    let (_f, db) = fresh_db();
+    run_ok(&db, &["add", "DR", "--due", "2026-04-01"]);
+
+    let ranged: Vec<Value> = serde_json::from_value(
+        run_ok(&db, &["history", "--from", "2026-01-01", "--to", "2026-12-31"])
+    ).unwrap();
+    assert!(ranged.len() >= 1);
+}
+
+#[test]
+fn stats_basic() {
+    let (_f, db) = fresh_db();
+    let t1 = run_ok(&db, &["add", "S1", "--due", "2026-04-01"]);
+    run_ok(&db, &["complete", t1["id"].as_str().unwrap()]);
+    let t2 = run_ok(&db, &["add", "S2", "--due", "2026-04-05"]);
+    run_ok(&db, &["skip", t2["id"].as_str().unwrap()]);
+    let t3 = run_ok(&db, &["add", "S3", "--due", "2026-04-10"]);
+    run_ok(&db, &["postpone", t3["id"].as_str().unwrap(), "--to", "2026-04-15"]);
+
+    let stats = run_ok(&db, &["stats"]);
+    assert!(stats["total_completed"].as_i64().unwrap() >= 1);
+    assert!(stats["total_skipped"].as_i64().unwrap() >= 1);
+    assert!(stats["total_postponed"].as_i64().unwrap() >= 1);
+    assert!(stats["avg_postpone_duration_minutes"].as_f64().unwrap() > 0.0);
+}
+
+#[test]
+fn stats_filter_by_group() {
+    let (_f, db) = fresh_db();
+    run_ok(&db, &["group", "add", "Health", "--color", "#00ff00"]);
+    let t = run_ok(&db, &["add", "HS", "--group", "Health", "--due", "2026-04-01"]);
+    run_ok(&db, &["complete", t["id"].as_str().unwrap()]);
+
+    let stats = run_ok(&db, &["stats", "--group", "Health"]);
+    assert!(stats["total_completed"].as_i64().unwrap() >= 1);
+}
+
+#[test]
+fn show_includes_history() {
+    let (_f, db) = fresh_db();
+    let t = run_ok(&db, &["add", "SH", "--due", "2026-04-05"]);
+    let tid = t["id"].as_str().unwrap();
+    run_ok(&db, &["postpone", tid, "--to", "2026-04-10", "--reason", "busy"]);
+    run_ok(&db, &["skip", tid]);
+
+    let detail = run_ok(&db, &["show", tid]);
+    let history = detail["history"].as_array().expect("history should be array");
+    assert!(history.len() >= 3, "expected >= 3 history entries, got {}", history.len());
+}

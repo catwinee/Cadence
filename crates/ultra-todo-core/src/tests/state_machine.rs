@@ -309,9 +309,10 @@ mod history {
         let t = create_task(&app, "Hist");
         app.complete_task(&t.id).unwrap();
         let entries = app.get_task_history(&t.id).unwrap();
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].action, "completed");
-        assert_eq!(entries[0].task_id, t.id);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].action, "created");
+        assert_eq!(entries[1].action, "completed");
+        assert_eq!(entries[1].task_id, t.id);
     }
 
     #[test]
@@ -323,10 +324,11 @@ mod history {
         app.complete_task(&t.id).unwrap();
 
         let entries = app.get_task_history(&t.id).unwrap();
-        assert_eq!(entries.len(), 3);
-        assert_eq!(entries[0].action, "postponed");
+        assert_eq!(entries.len(), 4);
+        assert_eq!(entries[0].action, "created");
         assert_eq!(entries[1].action, "postponed");
-        assert_eq!(entries[2].action, "completed");
+        assert_eq!(entries[2].action, "postponed");
+        assert_eq!(entries[3].action, "completed");
     }
 
     #[test]
@@ -344,7 +346,8 @@ mod history {
             .unwrap();
 
         let entries = app.get_task_history(&t.id).unwrap();
-        let entry = &entries[0];
+        assert_eq!(entries[0].action, "created");
+        let entry = &entries[1];
         let details = entry.details.as_ref().unwrap();
         assert_eq!(details["from"], "2026-04-10T00:00:00Z");
         assert_eq!(details["to"], "2026-04-15T00:00:00Z");

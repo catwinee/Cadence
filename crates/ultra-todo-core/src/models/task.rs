@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use super::group::TaskGroup;
+use super::history::TaskHistoryEntry;
 use super::recurrence::RecurrenceRule;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -33,6 +34,8 @@ pub struct Task {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recurrence: Option<RecurrenceRule>,
     pub is_overdue: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub history: Option<Vec<TaskHistoryEntry>>,
     pub created_at: String,
     pub updated_at: String,
 }

@@ -177,7 +177,7 @@ pub fn cmd_show(
     json: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let id = app.resolve_task_id(&args.id)?;
-    let task = app.get_task(&id)?;
+    let task = app.get_task_with_history(&id)?;
     if json {
         output::print_json(&task)?;
     } else {

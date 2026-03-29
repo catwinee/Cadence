@@ -100,6 +100,7 @@ impl TaskRow {
             total_postpone_minutes: self.total_postpone_minutes,
             recurrence,
             is_overdue,
+            history: None,
             created_at: self.created_at,
             updated_at: self.updated_at,
         }

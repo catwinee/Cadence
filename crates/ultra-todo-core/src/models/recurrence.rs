@@ -49,6 +49,10 @@ pub fn parse_recurrence_pattern(input: &str) -> Result<RecurrencePattern, String
             let weekday = rest.split_whitespace().nth(1)
                 .ok_or("Missing weekday after ordinal")?
                 .to_lowercase();
+            let valid = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+            if !valid.contains(&weekday.as_str()) {
+                return Err(format!("Invalid weekday '{weekday}'. Use: mon, tue, wed, thu, fri, sat, sun"));
+            }
             return Ok(RecurrencePattern::MonthlyOnNthWeekday {
                 nth: first_word.into(),
                 weekday,
