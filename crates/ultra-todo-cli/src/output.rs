@@ -8,6 +8,16 @@ pub fn print_json<T: Serialize>(value: &T) -> Result<(), Box<dyn std::error::Err
     Ok(())
 }
 
+pub fn print_json_error(message: &str, code: &str) {
+    let envelope = serde_json::json!({
+        "error": message,
+        "code": code,
+    });
+    println!("{}", serde_json::to_string_pretty(&envelope).unwrap_or_else(|_| {
+        format!(r#"{{"error":"{}","code":"INTERNAL"}}"#, message)
+    }));
+}
+
 pub fn print_task_detail(task: &Task) {
     let status_display = if task.is_overdue {
         format!("{} {}", task.status, "[OVERDUE]".red().bold())

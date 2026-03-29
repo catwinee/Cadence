@@ -191,9 +191,11 @@ pub fn cmd_delete(
     json: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if !args.yes {
-        eprintln!("Warning: This will permanently delete the task and all its subtasks.");
-        eprintln!("Use --yes to confirm.");
-        std::process::exit(1);
+        return Err(ultra_todo_core::error::AppError::Validation(
+            "This will permanently delete the task and all its subtasks. Use --yes to confirm."
+                .into(),
+        )
+        .into());
     }
     let result = app.delete_task(&args.id)?;
     if json {

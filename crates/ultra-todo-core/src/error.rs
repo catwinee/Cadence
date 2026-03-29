@@ -18,4 +18,15 @@ pub enum AppError {
     Internal(String),
 }
 
+impl AppError {
+    pub fn error_code(&self) -> &'static str {
+        match self {
+            AppError::NotFound(_) => "NOT_FOUND",
+            AppError::Validation(_) => "VALIDATION",
+            AppError::Database(_) => "DATABASE",
+            AppError::Json(_) | AppError::Internal(_) => "INTERNAL",
+        }
+    }
+}
+
 pub type Result<T> = std::result::Result<T, AppError>;

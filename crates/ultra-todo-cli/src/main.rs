@@ -74,8 +74,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn main() {
+    let is_json = std::env::args().any(|a| a == "--json");
+
     if let Err(e) = run() {
-        eprintln!("Error: {e}");
+        if is_json {
+            let (message, code) =
+                if let Some(app_err) = e.downcast_ref::<ultra_todo_core::error::AppError>() {
+                    (app_err.to_string(), app_err.error_code())
+                } else {
+                    (e.to_string(), "INTERNAL")
+                };
+            output::print_json_error(&message, code);
+        } else {
+            eprintln!("Error: {e}");
+        }
         process::exit(1);
     }
 }

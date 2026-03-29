@@ -329,15 +329,18 @@ pub fn list(conn: &Connection, filter: &TaskFilter, now: &str) -> Result<Vec<Tas
         param_idx += 1;
     }
 
-    let _ = param_idx;
-
     let where_clause = if conditions.is_empty() {
         String::new()
     } else {
         format!(" WHERE {}", conditions.join(" AND "))
     };
 
-    let order_clause = build_order_clause(filter.sort_by.as_deref(), now);
+    // Bind `now` for the overdue sort expression
+    let overdue_sort_param_idx = param_idx;
+    param_values.push(Box::new(now.to_string()));
+    let _ = param_idx;
+
+    let order_clause = build_order_clause(filter.sort_by.as_deref(), overdue_sort_param_idx);
 
     let sql = format!("{SELECT_TASK_WITH_GROUP}{where_clause} ORDER BY {order_clause}");
 
@@ -354,10 +357,10 @@ pub fn list(conn: &Connection, filter: &TaskFilter, now: &str) -> Result<Vec<Tas
     Ok(tasks)
 }
 
-fn build_order_clause(sort_by: Option<&str>, _now: &str) -> String {
-    // Overdue tasks always sort first (pending with due_at in the past)
-    let overdue_prefix =
-        "CASE WHEN t.status = 'pending' AND t.due_at IS NOT NULL AND t.due_at < datetime('now') THEN 0 ELSE 1 END";
+fn build_order_clause(sort_by: Option<&str>, now_param_idx: u32) -> String {
+    let overdue_prefix = format!(
+        "CASE WHEN t.status = 'pending' AND t.due_at IS NOT NULL AND t.due_at < ?{now_param_idx} THEN 0 ELSE 1 END"
+    );
 
     let secondary = match sort_by {
         Some("priority") => {
@@ -375,4 +378,5 @@ fn build_order_clause(sort_by: Option<&str>, _now: &str) -> String {
     };
 
     format!("{overdue_prefix}, {secondary}")
+
 }
