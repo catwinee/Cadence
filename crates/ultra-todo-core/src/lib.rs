@@ -118,8 +118,12 @@ impl App {
         )?;
 
         if let Some(ref pattern_str) = input.recurrence_pattern {
-            let pattern = models::recurrence::parse_recurrence_pattern(pattern_str)
+            let mut pattern = models::recurrence::parse_recurrence_pattern(pattern_str)
                 .map_err(AppError::Validation)?;
+
+            if let models::RecurrencePattern::YearlyLunar { ref mut leap_month, .. } = pattern {
+                *leap_month = input.lunar_leap;
+            }
 
             let anchor_mode = match &pattern {
                 models::RecurrencePattern::Simple { .. } => {
@@ -570,7 +574,18 @@ impl App {
                     calculate_next_fixed_due(&rule.anchor_date, current_due, *value, unit)
                 }
             }
-            _ => return Ok(()),
+            models::RecurrencePattern::WeeklyOnDays { days } => {
+                calculate_next_weekly_on_days(current_due, days)
+            }
+            models::RecurrencePattern::MonthlyOnDay { day } => {
+                calculate_next_monthly_on_day(current_due, *day)
+            }
+            models::RecurrencePattern::MonthlyOnNthWeekday { nth, weekday } => {
+                calculate_next_monthly_nth_weekday(current_due, nth, weekday)
+            }
+            models::RecurrencePattern::YearlyLunar { month, day, leap_month } => {
+                calculate_next_yearly_lunar(current_due, *month, *day, *leap_month)
+            }
         };
 
         let next_due = match next_due {
@@ -625,31 +640,40 @@ impl App {
                 Err(_) => continue,
             };
 
-            if let models::RecurrencePattern::Simple { value, unit } = &pattern {
-                let current_due = info.task_due_at.as_deref().unwrap_or(&info.anchor_date);
-                let mut due = current_due.to_string();
+            let current_due = info.task_due_at.as_deref().unwrap_or(&info.anchor_date);
+            let mut due = current_due.to_string();
 
-                for _ in 0..365 {
-                    let next = calculate_next_fixed_due(
-                        &info.anchor_date,
-                        &due,
-                        *value,
-                        unit,
-                    );
-                    match next {
-                        Some(d) if d <= to_norm => {
-                            if d >= from_norm {
-                                projections.push(ProjectedTask {
-                                    title: info.task_title.clone(),
-                                    due_at: d.clone(),
-                                    recurrence_rule_id: info.rule_id.clone(),
-                                    virtual_instance: true,
-                                });
-                            }
-                            due = d;
-                        }
-                        _ => break,
+            for _ in 0..365 {
+                let next = match &pattern {
+                    models::RecurrencePattern::Simple { value, unit } => {
+                        calculate_next_fixed_due(&info.anchor_date, &due, *value, unit)
                     }
+                    models::RecurrencePattern::WeeklyOnDays { days } => {
+                        calculate_next_weekly_on_days(&due, days)
+                    }
+                    models::RecurrencePattern::MonthlyOnDay { day } => {
+                        calculate_next_monthly_on_day(&due, *day)
+                    }
+                    models::RecurrencePattern::MonthlyOnNthWeekday { nth, weekday } => {
+                        calculate_next_monthly_nth_weekday(&due, nth, weekday)
+                    }
+                    models::RecurrencePattern::YearlyLunar { month, day, leap_month } => {
+                        calculate_next_yearly_lunar(&due, *month, *day, *leap_month)
+                    }
+                };
+                match next {
+                    Some(d) if d <= to_norm => {
+                        if d >= from_norm {
+                            projections.push(ProjectedTask {
+                                title: info.task_title.clone(),
+                                due_at: d.clone(),
+                                recurrence_rule_id: info.rule_id.clone(),
+                                virtual_instance: true,
+                            });
+                        }
+                        due = d;
+                    }
+                    _ => break,
                 }
             }
         }
@@ -724,43 +748,14 @@ struct UndoState {
 }
 
 fn calculate_next_simple_due(from: &str, value: u32, unit: &str) -> Option<String> {
-    let dt = chrono::DateTime::parse_from_rfc3339(from)
-        .map(|d| d.with_timezone(&chrono::Utc))
-        .ok()
-        .or_else(|| {
-            chrono::NaiveDate::parse_from_str(from, "%Y-%m-%d")
-                .ok()?
-                .and_hms_opt(0, 0, 0)?
-                .and_local_timezone(chrono::Utc)
-                .single()
-        })?;
-
+    let dt = parse_date_to_utc(from)?;
     let next = add_interval(dt, value, unit)?;
     Some(next.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
 }
 
 fn calculate_next_fixed_due(anchor: &str, current_due: &str, value: u32, unit: &str) -> Option<String> {
-    let anchor_dt = chrono::DateTime::parse_from_rfc3339(anchor)
-        .map(|d| d.with_timezone(&chrono::Utc))
-        .ok()
-        .or_else(|| {
-            chrono::NaiveDate::parse_from_str(anchor, "%Y-%m-%d")
-                .ok()?
-                .and_hms_opt(0, 0, 0)?
-                .and_local_timezone(chrono::Utc)
-                .single()
-        })?;
-
-    let current_dt = chrono::DateTime::parse_from_rfc3339(current_due)
-        .map(|d| d.with_timezone(&chrono::Utc))
-        .ok()
-        .or_else(|| {
-            chrono::NaiveDate::parse_from_str(current_due, "%Y-%m-%d")
-                .ok()?
-                .and_hms_opt(0, 0, 0)?
-                .and_local_timezone(chrono::Utc)
-                .single()
-        })?;
+    let anchor_dt = parse_date_to_utc(anchor)?;
+    let current_dt = parse_date_to_utc(current_due)?;
 
     let mut candidate = anchor_dt;
     let mut n = 0u32;
@@ -774,6 +769,179 @@ fn calculate_next_fixed_due(anchor: &str, current_due: &str, value: u32, unit: &
             return None;
         }
     }
+}
+
+fn parse_date_to_utc(s: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    chrono::DateTime::parse_from_rfc3339(s)
+        .map(|d| d.with_timezone(&chrono::Utc))
+        .ok()
+        .or_else(|| {
+            chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
+                .ok()?
+                .and_hms_opt(0, 0, 0)?
+                .and_local_timezone(chrono::Utc)
+                .single()
+        })
+}
+
+fn day_abbr_to_weekday(d: &str) -> Option<chrono::Weekday> {
+    match d {
+        "mon" => Some(chrono::Weekday::Mon),
+        "tue" => Some(chrono::Weekday::Tue),
+        "wed" => Some(chrono::Weekday::Wed),
+        "thu" => Some(chrono::Weekday::Thu),
+        "fri" => Some(chrono::Weekday::Fri),
+        "sat" => Some(chrono::Weekday::Sat),
+        "sun" => Some(chrono::Weekday::Sun),
+        _ => None,
+    }
+}
+
+fn calculate_next_weekly_on_days(current_due: &str, days: &[String]) -> Option<String> {
+    use chrono::Datelike;
+    let dt = parse_date_to_utc(current_due)?;
+    let current_weekday = dt.weekday();
+
+    let weekdays: Vec<chrono::Weekday> = days.iter().filter_map(|d| day_abbr_to_weekday(d)).collect();
+    if weekdays.is_empty() {
+        return None;
+    }
+
+    let current_num = current_weekday.num_days_from_monday();
+    let mut best_offset = 8u32; // larger than any possible offset in a week
+
+    for &wd in &weekdays {
+        let wd_num = wd.num_days_from_monday();
+        let offset = if wd_num > current_num {
+            wd_num - current_num
+        } else {
+            7 - current_num + wd_num
+        };
+        if offset < best_offset {
+            best_offset = offset;
+        }
+    }
+
+    let next = dt + chrono::Duration::days(best_offset as i64);
+    Some(next.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+}
+
+fn calculate_next_monthly_on_day(current_due: &str, target_day: u32) -> Option<String> {
+    use chrono::Datelike;
+    let dt = parse_date_to_utc(current_due)?;
+
+    let (mut year, mut month) = (dt.year(), dt.month());
+    month += 1;
+    if month > 12 {
+        month = 1;
+        year += 1;
+    }
+
+    let max_day = days_in_month(year, month);
+    let day = target_day.min(max_day);
+    let next = chrono::NaiveDate::from_ymd_opt(year, month, day)?
+        .and_hms_opt(0, 0, 0)?
+        .and_local_timezone(chrono::Utc)
+        .single()?;
+    Some(next.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+}
+
+fn calculate_next_monthly_nth_weekday(current_due: &str, nth: &str, weekday: &str) -> Option<String> {
+    use chrono::Datelike;
+    let dt = parse_date_to_utc(current_due)?;
+    let target_wd = day_abbr_to_weekday(weekday)?;
+
+    let (mut year, mut month) = (dt.year(), dt.month());
+    month += 1;
+    if month > 12 {
+        month = 1;
+        year += 1;
+    }
+
+    let date = find_nth_weekday_in_month(year, month, target_wd, nth)?;
+    let next = date
+        .and_hms_opt(0, 0, 0)?
+        .and_local_timezone(chrono::Utc)
+        .single()?;
+    Some(next.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+}
+
+fn find_nth_weekday_in_month(
+    year: i32,
+    month: u32,
+    weekday: chrono::Weekday,
+    nth: &str,
+) -> Option<chrono::NaiveDate> {
+    use chrono::Datelike;
+
+    if nth == "last" {
+        let max_day = days_in_month(year, month);
+        let last_date = chrono::NaiveDate::from_ymd_opt(year, month, max_day)?;
+        let last_wd = last_date.weekday();
+        let diff = (last_wd.num_days_from_monday() as i32
+            - weekday.num_days_from_monday() as i32
+            + 7)
+            % 7;
+        return last_date.checked_sub_signed(chrono::Duration::days(diff as i64));
+    }
+
+    let n = match nth {
+        "first" => 1u32,
+        "second" => 2,
+        "third" => 3,
+        "fourth" => 4,
+        _ => return None,
+    };
+
+    let first = chrono::NaiveDate::from_ymd_opt(year, month, 1)?;
+    let first_wd = first.weekday();
+    let days_ahead = (weekday.num_days_from_monday() as i32
+        - first_wd.num_days_from_monday() as i32
+        + 7)
+        % 7;
+    let target_day = 1 + days_ahead as u32 + (n - 1) * 7;
+
+    if target_day > days_in_month(year, month) {
+        return None;
+    }
+    chrono::NaiveDate::from_ymd_opt(year, month, target_day)
+}
+
+fn calculate_next_yearly_lunar(
+    current_due: &str,
+    lunar_month: u32,
+    lunar_day: u32,
+    leap_month: bool,
+) -> Option<String> {
+    use chrono::Datelike;
+    use chinese_lunisolar_calendar::LunisolarDate;
+
+    let dt = parse_date_to_utc(current_due)?;
+    let current_year = dt.year();
+
+    for year_offset in 1..=5 {
+        let target_year = (current_year + year_offset) as u16;
+
+        let date = if leap_month {
+            LunisolarDate::from_ymd(target_year, lunar_month as u8, true, lunar_day as u8)
+                .ok()
+                .or_else(|| {
+                    LunisolarDate::from_ymd(target_year, lunar_month as u8, false, lunar_day as u8).ok()
+                })
+        } else {
+            LunisolarDate::from_ymd(target_year, lunar_month as u8, false, lunar_day as u8).ok()
+        };
+
+        if let Some(lunisolar) = date {
+            let naive = lunisolar.to_naive_date();
+            let next = naive
+                .and_hms_opt(0, 0, 0)?
+                .and_local_timezone(chrono::Utc)
+                .single()?;
+            return Some(next.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+        }
+    }
+    None
 }
 
 fn add_interval(

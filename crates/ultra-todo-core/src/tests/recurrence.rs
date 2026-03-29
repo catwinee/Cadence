@@ -262,6 +262,326 @@ mod projection {
     }
 }
 
+mod weekly_on_days {
+    use super::*;
+
+    #[test]
+    fn create_weekly_recurring_task() {
+        let app = app();
+        let task = app.create_task(CreateTaskInput {
+            title: "Gym".into(),
+            due_at: Some("2026-04-13".into()), // Monday
+            recurrence_pattern: Some("weekly mon,wed,fri".into()),
+            ..Default::default()
+        }).unwrap();
+        let r = task.recurrence.unwrap();
+        assert_eq!(r.anchor_mode, "fixed");
+        assert_eq!(r.pattern, crate::models::recurrence::RecurrencePattern::WeeklyOnDays {
+            days: vec!["mon".into(), "wed".into(), "fri".into()]
+        });
+    }
+
+    #[test]
+    fn complete_monday_generates_wednesday() {
+        let app = app();
+        let task = app.create_task(CreateTaskInput {
+            title: "Gym".into(),
+            due_at: Some("2026-04-13".into()), // Monday
+            recurrence_pattern: Some("weekly mon,wed,fri".into()),
+            ..Default::default()
+        }).unwrap();
+
+        app.complete_task(&task.id).unwrap();
+
+        let tasks = app.list_tasks(TaskFilter { include_all: false, ..Default::default() }).unwrap();
+        let next = tasks.iter().find(|t| t.title == "Gym" && t.status == "pending");
+        assert!(next.is_some());
+        assert_eq!(next.unwrap().due_at.as_deref(), Some("2026-04-15T00:00:00Z")); // Wednesday
+    }
+
+    #[test]
+    fn complete_friday_wraps_to_next_monday() {
+        let app = app();
+        let task = app.create_task(CreateTaskInput {
+            title: "Gym".into(),
+            due_at: Some("2026-04-17".into()), // Friday
+            recurrence_pattern: Some("weekly mon,wed,fri".into()),
+            ..Default::default()
+        }).unwrap();
+
+        app.complete_task(&task.id).unwrap();
+
+        let tasks = app.list_tasks(TaskFilter { include_all: false, ..Default::default() }).unwrap();
+        let next = tasks.iter().find(|t| t.title == "Gym" && t.status == "pending");
+        assert!(next.is_some());
+        assert_eq!(next.unwrap().due_at.as_deref(), Some("2026-04-20T00:00:00Z")); // Monday
+    }
+
+    #[test]
+    fn projection_generates_many_instances() {
+        let app = app();
+        app.create_task(CreateTaskInput {
+            title: "Gym".into(),
+            due_at: Some("2026-04-13".into()),
+            recurrence_pattern: Some("weekly mon,wed,fri".into()),
+            ..Default::default()
+        }).unwrap();
+
+        let projections = app.project_recurrences("2026-04-01", "2026-04-30").unwrap();
+        let gym: Vec<_> = projections.iter().filter(|p| p.title == "Gym").collect();
+        assert!(gym.len() >= 7); // ~3 per week * ~2.5 weeks
+    }
+}
+
+mod monthly_on_day {
+    use super::*;
+
+    #[test]
+    fn create_monthly_recurring() {
+        let app = app();
+        let task = app.create_task(CreateTaskInput {
+            title: "Payday".into(),
+            due_at: Some("2026-04-15".into()),
+            recurrence_pattern: Some("monthly 15".into()),
+            ..Default::default()
+        }).unwrap();
+        let r = task.recurrence.unwrap();
+        assert_eq!(r.pattern, crate::models::recurrence::RecurrencePattern::MonthlyOnDay { day: 15 });
+    }
+
+    #[test]
+    fn complete_generates_next_month() {
+        let app = app();
+        let task = app.create_task(CreateTaskInput {
+            title: "Payday".into(),
+            due_at: Some("2026-04-15".into()),
+            recurrence_pattern: Some("monthly 15".into()),
+            ..Default::default()
+        }).unwrap();
+
+        app.complete_task(&task.id).unwrap();
+
+        let tasks = app.list_tasks(TaskFilter { include_all: false, ..Default::default() }).unwrap();
+        let next = tasks.iter().find(|t| t.title == "Payday" && t.status == "pending");
+        assert!(next.is_some());
+        assert_eq!(next.unwrap().due_at.as_deref(), Some("2026-05-15T00:00:00Z"));
+    }
+
+    #[test]
+    fn day_31_clamps_to_february() {
+        let app = app();
+        let task = app.create_task(CreateTaskInput {
+            title: "Month end".into(),
+            due_at: Some("2026-01-31".into()),
+            recurrence_pattern: Some("monthly 31".into()),
+            ..Default::default()
+        }).unwrap();
+
+        app.complete_task(&task.id).unwrap();
+
+        let tasks = app.list_tasks(TaskFilter { include_all: false, ..Default::default() }).unwrap();
+        let next = tasks.iter().find(|t| t.title == "Month end" && t.status == "pending");
+        assert!(next.is_some());
+        assert_eq!(next.unwrap().due_at.as_deref(), Some("2026-02-28T00:00:00Z"));
+    }
+
+    #[test]
+    fn december_wraps_to_january() {
+        let app = app();
+        let task = app.create_task(CreateTaskInput {
+            title: "Monthly check".into(),
+            due_at: Some("2026-12-15".into()),
+            recurrence_pattern: Some("monthly 15".into()),
+            ..Default::default()
+        }).unwrap();
+
+        app.complete_task(&task.id).unwrap();
+
+        let tasks = app.list_tasks(TaskFilter { include_all: false, ..Default::default() }).unwrap();
+        let next = tasks.iter().find(|t| t.title == "Monthly check" && t.status == "pending");
+        assert!(next.is_some());
+        assert_eq!(next.unwrap().due_at.as_deref(), Some("2027-01-15T00:00:00Z"));
+    }
+}
+
+mod monthly_nth_weekday {
+    use super::*;
+
+    #[test]
+    fn create_monthly_first_monday() {
+        let app = app();
+        let task = app.create_task(CreateTaskInput {
+            title: "Monthly review".into(),
+            due_at: Some("2026-04-06".into()), // First Monday of April 2026
+            recurrence_pattern: Some("monthly first mon".into()),
+            ..Default::default()
+        }).unwrap();
+        let r = task.recurrence.unwrap();
+        assert_eq!(r.pattern, crate::models::recurrence::RecurrencePattern::MonthlyOnNthWeekday {
+            nth: "first".into(),
+            weekday: "mon".into()
+        });
+    }
+
+    #[test]
+    fn complete_generates_first_monday_next_month() {
+        let app = app();
+        let task = app.create_task(CreateTaskInput {
+            title: "Monthly review".into(),
+            due_at: Some("2026-04-06".into()),
+            recurrence_pattern: Some("monthly first mon".into()),
+            ..Default::default()
+        }).unwrap();
+
+        app.complete_task(&task.id).unwrap();
+
+        let tasks = app.list_tasks(TaskFilter { include_all: false, ..Default::default() }).unwrap();
+        let next = tasks.iter().find(|t| t.title == "Monthly review" && t.status == "pending");
+        assert!(next.is_some());
+        assert_eq!(next.unwrap().due_at.as_deref(), Some("2026-05-04T00:00:00Z")); // First Mon of May
+    }
+
+    #[test]
+    fn last_friday_calculation() {
+        let app = app();
+        let task = app.create_task(CreateTaskInput {
+            title: "Team dinner".into(),
+            due_at: Some("2026-04-24".into()), // Last Friday of April 2026
+            recurrence_pattern: Some("monthly last fri".into()),
+            ..Default::default()
+        }).unwrap();
+
+        app.complete_task(&task.id).unwrap();
+
+        let tasks = app.list_tasks(TaskFilter { include_all: false, ..Default::default() }).unwrap();
+        let next = tasks.iter().find(|t| t.title == "Team dinner" && t.status == "pending");
+        assert!(next.is_some());
+        assert_eq!(next.unwrap().due_at.as_deref(), Some("2026-05-29T00:00:00Z")); // Last Fri of May
+    }
+}
+
+mod yearly_lunar {
+    use super::*;
+
+    #[test]
+    fn create_yearly_lunar_task() {
+        let app = app();
+        let task = app.create_task(CreateTaskInput {
+            title: "中秋节".into(),
+            due_at: Some("2026-10-04".into()),
+            recurrence_pattern: Some("yearly lunar 8-15".into()),
+            ..Default::default()
+        }).unwrap();
+        let r = task.recurrence.unwrap();
+        assert_eq!(r.pattern, crate::models::recurrence::RecurrencePattern::YearlyLunar {
+            month: 8, day: 15, leap_month: false
+        });
+    }
+
+    #[test]
+    fn complete_generates_next_year_instance() {
+        let app = app();
+        let task = app.create_task(CreateTaskInput {
+            title: "中秋节".into(),
+            due_at: Some("2026-10-04".into()),
+            recurrence_pattern: Some("yearly lunar 8-15".into()),
+            ..Default::default()
+        }).unwrap();
+
+        app.complete_task(&task.id).unwrap();
+
+        let tasks = app.list_tasks(TaskFilter { include_all: false, ..Default::default() }).unwrap();
+        let next = tasks.iter().find(|t| t.title == "中秋节" && t.status == "pending");
+        assert!(next.is_some());
+        let due = next.unwrap().due_at.as_deref().unwrap();
+        assert!(due.starts_with("2027-"), "Expected 2027 date, got {due}");
+    }
+
+    #[test]
+    fn spring_festival_next_year() {
+        let app = app();
+        let task = app.create_task(CreateTaskInput {
+            title: "春节".into(),
+            due_at: Some("2026-02-17".into()),
+            recurrence_pattern: Some("yearly lunar 1-1".into()),
+            ..Default::default()
+        }).unwrap();
+
+        app.complete_task(&task.id).unwrap();
+
+        let tasks = app.list_tasks(TaskFilter { include_all: false, ..Default::default() }).unwrap();
+        let next = tasks.iter().find(|t| t.title == "春节" && t.status == "pending");
+        assert!(next.is_some());
+        let due = next.unwrap().due_at.as_deref().unwrap();
+        assert!(due.starts_with("2027-"), "Expected 2027 date, got {due}");
+    }
+
+    #[test]
+    fn lunar_leap_flag_stored() {
+        let app = app();
+        let task = app.create_task(CreateTaskInput {
+            title: "Leap test".into(),
+            due_at: Some("2026-10-04".into()),
+            recurrence_pattern: Some("yearly lunar 8-15".into()),
+            lunar_leap: true,
+            ..Default::default()
+        }).unwrap();
+        let r = task.recurrence.unwrap();
+        assert_eq!(r.pattern, crate::models::recurrence::RecurrencePattern::YearlyLunar {
+            month: 8, day: 15, leap_month: true
+        });
+    }
+}
+
+mod mixed_projection {
+    use super::*;
+
+    #[test]
+    fn project_weekly_pattern() {
+        let app = app();
+        app.create_task(CreateTaskInput {
+            title: "Weekly task".into(),
+            due_at: Some("2026-04-13".into()),
+            recurrence_pattern: Some("weekly mon,wed,fri".into()),
+            ..Default::default()
+        }).unwrap();
+
+        let projections = app.project_recurrences("2026-04-13", "2026-05-13").unwrap();
+        assert!(!projections.is_empty());
+        assert!(projections.iter().all(|p| p.virtual_instance));
+    }
+
+    #[test]
+    fn project_monthly_pattern() {
+        let app = app();
+        app.create_task(CreateTaskInput {
+            title: "Monthly task".into(),
+            due_at: Some("2026-04-15".into()),
+            recurrence_pattern: Some("monthly 15".into()),
+            ..Default::default()
+        }).unwrap();
+
+        let projections = app.project_recurrences("2026-04-01", "2026-12-31").unwrap();
+        let monthly: Vec<_> = projections.iter().filter(|p| p.title == "Monthly task").collect();
+        assert_eq!(monthly.len(), 8); // May through Dec
+    }
+
+    #[test]
+    fn project_lunar_pattern() {
+        let app = app();
+        app.create_task(CreateTaskInput {
+            title: "Lunar task".into(),
+            due_at: Some("2026-10-04".into()),
+            recurrence_pattern: Some("yearly lunar 8-15".into()),
+            ..Default::default()
+        }).unwrap();
+
+        let projections = app.project_recurrences("2026-01-01", "2028-12-31").unwrap();
+        let lunar: Vec<_> = projections.iter().filter(|p| p.title == "Lunar task").collect();
+        assert!(!lunar.is_empty());
+    }
+}
+
 mod recurrence_in_show {
     use super::*;
 

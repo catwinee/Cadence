@@ -50,6 +50,10 @@ pub struct AddArgs {
     /// Anchor mode for recurrence: fixed or floating
     #[arg(long)]
     pub anchor: Option<String>,
+
+    /// Lunar date refers to a leap month (for yearly lunar recurrence)
+    #[arg(long)]
+    pub lunar_leap: bool,
 }
 
 #[derive(Args)]
@@ -155,6 +159,7 @@ pub fn cmd_add(
         parent_id,
         recurrence_pattern: args.recur,
         anchor_mode: args.anchor,
+        lunar_leap: args.lunar_leap,
         ..Default::default()
     };
     let task = app.create_task(input)?;

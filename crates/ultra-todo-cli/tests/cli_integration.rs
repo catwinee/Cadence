@@ -392,3 +392,187 @@ fn non_recurring_task_has_no_recurrence() {
         task.get("recurrence").is_none() || task["recurrence"].is_null()
     );
 }
+
+// ── A5b: Extended Recurrence Patterns ────────────────────────────────
+
+#[test]
+fn create_weekly_on_days_task() {
+    let (_f, db) = fresh_db();
+    let task = run_ok(&db, &[
+        "add", "Gym", "--due", "2026-04-13",
+        "--recur", "weekly mon,wed,fri",
+    ]);
+    assert_eq!(task["recurrence"]["pattern"]["type"].as_str().unwrap(), "weekly_on_days");
+    let days: Vec<&str> = task["recurrence"]["pattern"]["days"]
+        .as_array().unwrap().iter()
+        .map(|d| d.as_str().unwrap()).collect();
+    assert_eq!(days, vec!["mon", "wed", "fri"]);
+    assert_eq!(task["recurrence"]["anchor_mode"].as_str().unwrap(), "fixed");
+}
+
+#[test]
+fn weekly_complete_monday_generates_wednesday() {
+    let (_f, db) = fresh_db();
+    let task = run_ok(&db, &[
+        "add", "Gym", "--due", "2026-04-13",
+        "--recur", "weekly mon,wed,fri",
+    ]);
+    let tid = task["id"].as_str().unwrap();
+
+    run_ok(&db, &["complete", tid]);
+
+    let list: Vec<Value> = serde_json::from_value(run_ok(&db, &["list"])).unwrap();
+    let next = list.iter().find(|t| {
+        t["title"].as_str() == Some("Gym") && t["status"].as_str() == Some("pending")
+    }).unwrap();
+    assert_eq!(next["due_at"].as_str().unwrap(), "2026-04-15T00:00:00Z");
+}
+
+#[test]
+fn create_monthly_on_day_task() {
+    let (_f, db) = fresh_db();
+    let task = run_ok(&db, &[
+        "add", "Payday", "--due", "2026-04-15",
+        "--recur", "monthly 15",
+    ]);
+    assert_eq!(task["recurrence"]["pattern"]["type"].as_str().unwrap(), "monthly_on_day");
+    assert_eq!(task["recurrence"]["pattern"]["day"].as_u64().unwrap(), 15);
+}
+
+#[test]
+fn monthly_complete_generates_next_month() {
+    let (_f, db) = fresh_db();
+    let task = run_ok(&db, &[
+        "add", "Payday", "--due", "2026-04-15",
+        "--recur", "monthly 15",
+    ]);
+    let tid = task["id"].as_str().unwrap();
+
+    run_ok(&db, &["complete", tid]);
+
+    let list: Vec<Value> = serde_json::from_value(run_ok(&db, &["list"])).unwrap();
+    let next = list.iter().find(|t| {
+        t["title"].as_str() == Some("Payday") && t["status"].as_str() == Some("pending")
+    }).unwrap();
+    assert_eq!(next["due_at"].as_str().unwrap(), "2026-05-15T00:00:00Z");
+}
+
+#[test]
+fn monthly_31_clamps_to_february() {
+    let (_f, db) = fresh_db();
+    let task = run_ok(&db, &[
+        "add", "Month end review", "--due", "2026-01-31",
+        "--recur", "monthly 31",
+    ]);
+    let tid = task["id"].as_str().unwrap();
+
+    run_ok(&db, &["complete", tid]);
+
+    let list: Vec<Value> = serde_json::from_value(run_ok(&db, &["list"])).unwrap();
+    let next = list.iter().find(|t| {
+        t["title"].as_str() == Some("Month end review") && t["status"].as_str() == Some("pending")
+    }).unwrap();
+    assert_eq!(next["due_at"].as_str().unwrap(), "2026-02-28T00:00:00Z");
+}
+
+#[test]
+fn create_monthly_nth_weekday_task() {
+    let (_f, db) = fresh_db();
+    let task = run_ok(&db, &[
+        "add", "Monthly review", "--due", "2026-04-06",
+        "--recur", "monthly first mon",
+    ]);
+    assert_eq!(task["recurrence"]["pattern"]["type"].as_str().unwrap(), "monthly_on_nth_weekday");
+    assert_eq!(task["recurrence"]["pattern"]["nth"].as_str().unwrap(), "first");
+    assert_eq!(task["recurrence"]["pattern"]["weekday"].as_str().unwrap(), "mon");
+}
+
+#[test]
+fn monthly_first_mon_generates_next_month() {
+    let (_f, db) = fresh_db();
+    let task = run_ok(&db, &[
+        "add", "Monthly review", "--due", "2026-04-06",
+        "--recur", "monthly first mon",
+    ]);
+    let tid = task["id"].as_str().unwrap();
+
+    run_ok(&db, &["complete", tid]);
+
+    let list: Vec<Value> = serde_json::from_value(run_ok(&db, &["list"])).unwrap();
+    let next = list.iter().find(|t| {
+        t["title"].as_str() == Some("Monthly review") && t["status"].as_str() == Some("pending")
+    }).unwrap();
+    assert_eq!(next["due_at"].as_str().unwrap(), "2026-05-04T00:00:00Z");
+}
+
+#[test]
+fn create_yearly_lunar_task() {
+    let (_f, db) = fresh_db();
+    let task = run_ok(&db, &[
+        "add", "中秋节", "--due", "2026-10-04",
+        "--recur", "yearly lunar 8-15",
+    ]);
+    assert_eq!(task["recurrence"]["pattern"]["type"].as_str().unwrap(), "yearly_lunar");
+    assert_eq!(task["recurrence"]["pattern"]["month"].as_u64().unwrap(), 8);
+    assert_eq!(task["recurrence"]["pattern"]["day"].as_u64().unwrap(), 15);
+}
+
+#[test]
+fn lunar_complete_generates_next_year() {
+    let (_f, db) = fresh_db();
+    let task = run_ok(&db, &[
+        "add", "中秋节", "--due", "2026-10-04",
+        "--recur", "yearly lunar 8-15",
+    ]);
+    let tid = task["id"].as_str().unwrap();
+
+    run_ok(&db, &["complete", tid]);
+
+    let list: Vec<Value> = serde_json::from_value(run_ok(&db, &["list"])).unwrap();
+    let next = list.iter().find(|t| {
+        t["title"].as_str() == Some("中秋节") && t["status"].as_str() == Some("pending")
+    });
+    assert!(next.is_some(), "Next lunar instance should exist");
+    let due = next.unwrap()["due_at"].as_str().unwrap();
+    assert!(due.starts_with("2027-"), "Expected 2027 date, got {due}");
+}
+
+#[test]
+fn lunar_leap_flag_works() {
+    let (_f, db) = fresh_db();
+    let task = run_ok(&db, &[
+        "add", "Lunar leap test", "--due", "2026-10-04",
+        "--recur", "yearly lunar 8-15", "--lunar-leap",
+    ]);
+    assert_eq!(task["recurrence"]["pattern"]["leap_month"].as_bool().unwrap(), true);
+}
+
+#[test]
+fn upcoming_with_weekly_pattern() {
+    let (_f, db) = fresh_db();
+    run_ok(&db, &[
+        "add", "Gym", "--due", "2026-04-13",
+        "--recur", "weekly mon,wed,fri",
+    ]);
+
+    let projections: Vec<Value> = serde_json::from_value(
+        run_ok(&db, &["upcoming", "--from", "2026-04-01", "--to", "2026-04-30"])
+    ).unwrap();
+    let gym: Vec<_> = projections.iter().filter(|p| p["title"].as_str() == Some("Gym")).collect();
+    assert!(gym.len() >= 7, "Expected >=7 weekly projections, got {}", gym.len());
+}
+
+#[test]
+fn upcoming_with_monthly_pattern() {
+    let (_f, db) = fresh_db();
+    run_ok(&db, &[
+        "add", "Payday", "--due", "2026-04-15",
+        "--recur", "monthly 15",
+    ]);
+
+    let projections: Vec<Value> = serde_json::from_value(
+        run_ok(&db, &["upcoming", "--from", "2026-04-01", "--to", "2026-12-31"])
+    ).unwrap();
+    let payday: Vec<_> = projections.iter().filter(|p| p["title"].as_str() == Some("Payday")).collect();
+    assert_eq!(payday.len(), 8, "Expected 8 monthly projections (May-Dec)");
+}

@@ -51,6 +51,7 @@ pub struct CreateTaskInput {
     pub due_at: Option<String>,
     pub recurrence_pattern: Option<String>,
     pub anchor_mode: Option<String>,
+    pub lunar_leap: bool,
 }
 
 #[derive(Debug, Default)]
