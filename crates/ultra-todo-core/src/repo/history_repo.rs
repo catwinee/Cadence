@@ -156,19 +156,23 @@ pub fn get_stats(conn: &Connection, group: Option<&str>) -> Result<TaskStats> {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?))
         })?;
 
-    let avg_sql = if let Some(g) = group {
-        format!(
+    let avg_postpone: f64 = if let Some(g) = group {
+        conn.query_row(
             "SELECT COALESCE(AVG(p.duration_minutes), 0)
              FROM postpone_records p
              JOIN tasks t ON p.task_id = t.id
              JOIN task_groups g ON t.group_id = g.id
-             WHERE g.name = '{}'", g.replace('\'', "''")
-        )
+             WHERE g.name = ?1",
+            [g],
+            |row| row.get(0),
+        )?
     } else {
-        "SELECT COALESCE(AVG(duration_minutes), 0) FROM postpone_records".into()
+        conn.query_row(
+            "SELECT COALESCE(AVG(duration_minutes), 0) FROM postpone_records",
+            [],
+            |row| row.get(0),
+        )?
     };
-
-    let avg_postpone: f64 = conn.query_row(&avg_sql, [], |row| row.get(0))?;
 
     Ok(TaskStats {
         total_completed,

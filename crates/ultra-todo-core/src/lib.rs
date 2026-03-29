@@ -32,6 +32,16 @@ impl App {
         chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
     }
 
+    fn overdue_now_str(&self) -> String {
+        let day_start: i64 = repo::settings_repo::get(&self.conn, "day_start_hour")
+            .ok()
+            .flatten()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        let adjusted = chrono::Utc::now() - chrono::Duration::hours(day_start);
+        adjusted.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+    }
+
     // ── ID Prefix Resolution ─────────────────────────────────────────
 
     pub fn resolve_task_id(&self, prefix: &str) -> Result<String> {
@@ -166,7 +176,7 @@ impl App {
     }
 
     pub fn get_task(&self, id: &str) -> Result<Task> {
-        let now = self.now_str();
+        let now = self.overdue_now_str();
         repo::task_repo::get_by_id(&self.conn, id, &now)
     }
 
@@ -249,7 +259,7 @@ impl App {
     }
 
     pub fn list_tasks(&self, filter: TaskFilter) -> Result<Vec<Task>> {
-        let now = self.now_str();
+        let now = self.overdue_now_str();
         let tasks = repo::task_repo::list(&self.conn, &filter, &now)?;
         if filter.tree {
             return Ok(self.build_root_only(&tasks));
@@ -264,7 +274,7 @@ impl App {
     }
 
     fn build_children_recursive(&self, parent_id: &str) -> Result<Vec<TaskTree>> {
-        let now = self.now_str();
+        let now = self.overdue_now_str();
         let children = repo::task_repo::get_children(&self.conn, parent_id, &now)?;
         let mut trees = Vec::new();
         for child in children {
@@ -282,7 +292,7 @@ impl App {
     }
 
     pub fn list_tasks_tree(&self, filter: TaskFilter) -> Result<Vec<TaskTree>> {
-        let now = self.now_str();
+        let now = self.overdue_now_str();
         let tasks = repo::task_repo::list(&self.conn, &filter, &now)?;
         let roots: Vec<&Task> = tasks.iter().filter(|t| t.parent_id.is_none()).collect();
         let mut trees = Vec::new();
@@ -899,6 +909,91 @@ impl App {
         Ok(settings)
     }
 
+    // ── Export ─────────────────────────────────────────────────────────
+
+    pub fn export_json(&self) -> Result<serde_json::Value> {
+        let now = self.overdue_now_str();
+        let all_filter = TaskFilter {
+            include_all: true,
+            ..Default::default()
+        };
+        let tasks = repo::task_repo::list(&self.conn, &all_filter, &now)?;
+        let groups = repo::group_repo::list(&self.conn)?;
+        let history = repo::history_repo::list_filtered(
+            &self.conn,
+            &HistoryFilter::default(),
+        )?;
+        let settings = self.list_settings()?;
+
+        Ok(serde_json::json!({
+            "tasks": tasks,
+            "groups": groups,
+            "history": history,
+            "settings": settings,
+        }))
+    }
+
+    pub fn export_ical(&self) -> Result<String> {
+        let now = self.overdue_now_str();
+        let filter = TaskFilter {
+            include_all: true,
+            ..Default::default()
+        };
+        let tasks = repo::task_repo::list(&self.conn, &filter, &now)?;
+
+        let mut lines = Vec::new();
+        lines.push("BEGIN:VCALENDAR".into());
+        lines.push("VERSION:2.0".into());
+        lines.push("PRODID:-//Ultra Todo//EN".into());
+
+        for task in &tasks {
+            lines.push("BEGIN:VTODO".into());
+            lines.push(format!("UID:{}", task.id));
+            lines.push(format!("SUMMARY:{}", ical_escape(&task.title)));
+
+            if let Some(ref desc) = task.description {
+                lines.push(format!("DESCRIPTION:{}", ical_escape(desc)));
+            }
+
+            if let Some(ref due) = task.due_at {
+                if let Some(ical_dt) = to_ical_datetime(due) {
+                    lines.push(format!("DUE:{ical_dt}"));
+                }
+            }
+
+            let ical_status = match task.status.as_str() {
+                "completed" => "COMPLETED",
+                "cancelled" => "CANCELLED",
+                _ => "NEEDS-ACTION",
+            };
+            lines.push(format!("STATUS:{ical_status}"));
+
+            let ical_priority = match task.priority.as_str() {
+                "urgent" => "1",
+                "high" => "3",
+                "medium" => "5",
+                "low" => "7",
+                _ => "0",
+            };
+            lines.push(format!("PRIORITY:{ical_priority}"));
+
+            if let Some(ical_dt) = to_ical_datetime(&task.created_at) {
+                lines.push(format!("CREATED:{ical_dt}"));
+            }
+
+            if let Some(ref completed_at) = task.completed_at {
+                if let Some(ical_dt) = to_ical_datetime(completed_at) {
+                    lines.push(format!("COMPLETED:{ical_dt}"));
+                }
+            }
+
+            lines.push("END:VTODO".into());
+        }
+
+        lines.push("END:VCALENDAR".into());
+        Ok(lines.join("\r\n"))
+    }
+
     // ── Internal helpers ─────────────────────────────────────────────
 
     fn save_undo_state(&self, state: &UndoState) -> Result<()> {
@@ -1202,6 +1297,19 @@ fn normalize_date(input: &str) -> Result<String> {
     Err(AppError::Validation(format!(
         "Invalid date '{input}'. Use YYYY-MM-DD or ISO 8601 format"
     )))
+}
+
+fn ical_escape(s: &str) -> String {
+    s.replace('\\', "\\\\")
+        .replace(';', "\\;")
+        .replace(',', "\\,")
+        .replace('\n', "\\n")
+}
+
+fn to_ical_datetime(iso: &str) -> Option<String> {
+    chrono::DateTime::parse_from_rfc3339(iso)
+        .ok()
+        .map(|dt| dt.format("%Y%m%dT%H%M%SZ").to_string())
 }
 
 fn topo_sort_items(items: &[TemplateItem]) -> Vec<&TemplateItem> {

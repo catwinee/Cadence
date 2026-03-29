@@ -6,7 +6,7 @@ use std::process;
 
 use clap::{Parser, Subcommand};
 
-use commands::{config, group, history, list, recurrence, state, stats, task, template};
+use commands::{config, export, group, history, list, recurrence, state, stats, task, template};
 
 #[derive(Parser)]
 #[command(name = "utd", about = "Ultra Todo — Personal Life Tracker")]
@@ -58,6 +58,11 @@ enum Commands {
         #[command(subcommand)]
         command: group::GroupCommand,
     },
+    /// Export data (json or ical)
+    Export {
+        #[command(subcommand)]
+        command: export::ExportCommand,
+    },
     /// Manage task templates
     Template {
         #[command(subcommand)]
@@ -98,6 +103,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Commands::Upcoming(args) => recurrence::cmd_upcoming(&app, args, json)?,
         Commands::History(args) => history::cmd_history(&app, args, json)?,
         Commands::Stats(args) => stats::cmd_stats(&app, args, json)?,
+        Commands::Export { command } => export::cmd_export(&app, command, json)?,
         Commands::Group { command } => group::cmd_group(&app, command, json)?,
         Commands::Template { command } => template::cmd_template(&app, command, json)?,
         Commands::Config { command } => config::cmd_config(&app, command, json)?,

@@ -818,3 +818,85 @@ fn template_delete_does_not_affect_tasks() {
     let task = run_ok(&db, &["show", task_id]);
     assert_eq!(task["title"].as_str().unwrap(), "Item");
 }
+
+// ── A8: Export & Settings ────────────────────────────────────────────
+
+#[test]
+fn config_set_and_get() {
+    let (_f, db) = fresh_db();
+    run_ok(&db, &["config", "set", "day_start_hour", "4"]);
+    let val = run_ok(&db, &["config", "get", "day_start_hour"]);
+    assert_eq!(val["value"].as_str().unwrap(), "4");
+}
+
+#[test]
+fn config_list_includes_setting() {
+    let (_f, db) = fresh_db();
+    run_ok(&db, &["config", "set", "day_start_hour", "4"]);
+    let settings = run_ok(&db, &["config", "list"]);
+    assert_eq!(settings["day_start_hour"].as_str().unwrap(), "4");
+}
+
+#[test]
+fn export_json_contains_all_data() {
+    let (_f, db) = fresh_db();
+    run_ok(&db, &["add", "Export Task", "--due", "2026-04-01"]);
+
+    let export = run_ok(&db, &["export", "json"]);
+    assert!(export["tasks"].as_array().unwrap().len() > 0);
+    assert!(export["groups"].as_array().unwrap().len() > 0);
+    assert!(export["history"].as_array().unwrap().len() > 0);
+    assert!(export["settings"].as_object().unwrap().len() > 0);
+}
+
+#[test]
+fn export_json_to_file() {
+    let (_f, db) = fresh_db();
+    run_ok(&db, &["add", "File Export"]);
+
+    let tmp = tempfile::NamedTempFile::new().unwrap();
+    let path = tmp.path().to_str().unwrap().to_string();
+
+    utd(&db)
+        .args(["export", "json", "--output", &path])
+        .assert()
+        .success();
+
+    let content = std::fs::read_to_string(&path).unwrap();
+    let parsed: Value = serde_json::from_str(&content).unwrap();
+    assert!(parsed["tasks"].as_array().unwrap().len() > 0);
+}
+
+#[test]
+fn export_ical_valid_format() {
+    let (_f, db) = fresh_db();
+    run_ok(&db, &["add", "ICal Task", "--due", "2026-05-01"]);
+
+    let output = utd(&db)
+        .args(["export", "ical"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let content = String::from_utf8_lossy(&output.stdout);
+    assert!(content.contains("BEGIN:VCALENDAR"));
+    assert!(content.contains("BEGIN:VTODO"));
+    assert!(content.contains("SUMMARY:ICal Task"));
+}
+
+#[test]
+fn export_ical_to_file() {
+    let (_f, db) = fresh_db();
+    run_ok(&db, &["add", "ICalFile", "--due", "2026-05-01"]);
+
+    let tmp = tempfile::NamedTempFile::new().unwrap();
+    let path = tmp.path().to_str().unwrap().to_string();
+
+    utd(&db)
+        .args(["export", "ical", "--output", &path])
+        .assert()
+        .success();
+
+    let content = std::fs::read_to_string(&path).unwrap();
+    assert!(content.contains("BEGIN:VCALENDAR"));
+    assert!(content.contains("BEGIN:VTODO"));
+}
