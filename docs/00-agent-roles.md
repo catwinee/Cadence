@@ -49,6 +49,25 @@ This document defines the responsibilities of three agents collaborating on Ultr
 
 If a review finding has an obvious fix, the Review Agent should **describe the problem and suggest specific wording** in its handoff, then let the owning agent apply the change.
 
+**Worktree isolation (REQUIRED for code review):** The Code Agent may have in-progress work for a later milestone in the main working directory. To avoid build failures and test contamination, the Review Agent **must** build and test from an isolated git worktree, not the main working directory:
+
+```bash
+# Create an isolated checkout at the commit being reviewed
+git worktree add /tmp/review-<milestone> <commit-hash> --detach
+
+# Build and test in isolation
+cd /tmp/review-<milestone>
+cargo build && cargo test && cargo clippy
+
+# Run acceptance tests here...
+
+# Clean up when done
+cd -
+git worktree remove /tmp/review-<milestone>
+```
+
+This ensures the review is against a clean, reproducible state. The main working directory remains untouched for the Code Agent's ongoing work.
+
 ### Code Agent
 
 **Role**: Developer. Writes code according to the specifications in `docs/`.
@@ -190,7 +209,7 @@ When any agent is replaced (new conversation due to context limits), follow this
 | Agent | Additional steps |
 |-------|-----------------|
 | **Spec** | 5. Read all `docs/*.md`. 6. Ask user which milestone is current and if there are pending requirement changes. |
-| **Review** | 5. Read all `docs/*.md`. 6. Read the current state of `crates/` to understand what's implemented. 7. Check `git log` for recent changes. |
+| **Review** | 5. Read all `docs/*.md`. 6. Check `git log` for the commit to review. 7. Use `git worktree` to create an isolated checkout for building and testing (see worktree isolation rule above). |
 | **Code** | 5. Read `docs/03-architecture.md` + `docs/04-milestones.md`. 6. Run `cargo build && cargo test`. 7. Check `git log` for what's already been done. |
 
 ## File Ownership
