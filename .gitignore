@@ -1,0 +1,16 @@
+# Agent handoff files (managed on _handoff branch, not tracked on main)
+HANDOFF-*.md
+
+# Build artifacts
+target/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db

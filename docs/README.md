@@ -24,12 +24,12 @@ A CLI-first personal life tracker built in Rust, designed to manage recurring li
 
 | Document | Description |
 |----------|-------------|
-| [00-agent-roles.md](./00-agent-roles.md) | Agent responsibilities (A: requirements, B: review, C: coding) and workflow |
+| [00-agent-roles.md](./00-agent-roles.md) | Agent responsibilities (Spec / Review / Code) and handoff protocol |
 | [01-requirements.md](./01-requirements.md) | Complete requirements specification |
 | [02-data-model.md](./02-data-model.md) | Database schema and entity relationships |
 | [03-architecture.md](./03-architecture.md) | Technical architecture: Cargo workspace, core library, CLI, future GUI |
 | [04-milestones.md](./04-milestones.md) | Incremental milestones with CLI-testable acceptance criteria |
-| [05-user-requirements-raw.md](./05-user-requirements-raw.md) | 用户原始需求记录（中文），供 Agent B 对比审核 |
+| [05-user-requirements-raw.md](./05-user-requirements-raw.md) | 用户原始需求记录（中文），供 Review Agent 对比审核 |
 
 ## Key Design Decisions
 
