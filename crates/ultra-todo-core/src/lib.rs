@@ -35,10 +35,10 @@ impl App {
     // ── ID Prefix Resolution ─────────────────────────────────────────
 
     pub fn resolve_task_id(&self, prefix: &str) -> Result<String> {
-        let ids = repo::task_repo::find_ids_by_prefix(&self.conn, prefix)?;
+        let mut ids = repo::task_repo::find_ids_by_prefix(&self.conn, prefix)?;
         match ids.len() {
             0 => Err(AppError::NotFound(format!("No task matching prefix '{prefix}'"))),
-            1 => Ok(ids.into_iter().next().expect("checked len")),
+            1 => Ok(ids.swap_remove(0)),
             n => Err(AppError::AmbiguousId(format!(
                 "Prefix '{prefix}' matches {n} tasks"
             ))),
@@ -46,10 +46,10 @@ impl App {
     }
 
     pub fn resolve_group_id(&self, prefix: &str) -> Result<String> {
-        let ids = repo::group_repo::find_ids_by_prefix(&self.conn, prefix)?;
+        let mut ids = repo::group_repo::find_ids_by_prefix(&self.conn, prefix)?;
         match ids.len() {
             0 => Err(AppError::NotFound(format!("No group matching prefix '{prefix}'"))),
-            1 => Ok(ids.into_iter().next().expect("checked len")),
+            1 => Ok(ids.swap_remove(0)),
             n => Err(AppError::AmbiguousId(format!(
                 "Prefix '{prefix}' matches {n} groups"
             ))),
@@ -557,7 +557,9 @@ impl App {
     // ── Recurrence ──────────────────────────────────────────────────────
 
     fn generate_next_recurrence_instance(&self, task: &Task, completion_time: &str) -> Result<()> {
-        let rule = task.recurrence.as_ref().expect("checked by caller");
+        let rule = task.recurrence.as_ref().ok_or_else(|| {
+            AppError::Internal("generate_next_recurrence_instance called on non-recurring task".into())
+        })?;
         let current_due = task.due_at.as_deref().unwrap_or(&rule.anchor_date);
 
         let next_due = match &rule.pattern {
@@ -588,10 +590,10 @@ impl App {
             task.parent_id.as_deref(),
             group_id_str.as_deref(),
             &task.priority,
-            task.tags.as_ref().map(|t| serde_json::to_string(t).unwrap_or_default()).as_deref(),
+            task.tags.as_ref().and_then(|t| serde_json::to_string(t).ok()).as_deref(),
             task.notes.as_deref(),
             task.external_url.as_deref(),
-            task.custom_fields.as_ref().map(|c| serde_json::to_string(c).unwrap_or_default()).as_deref(),
+            task.custom_fields.as_ref().and_then(|c| serde_json::to_string(c).ok()).as_deref(),
             Some(&next_due),
         )?;
         repo::task_repo::set_recurrence_rule_id(&self.conn, &new_id, &rule.id)?;
@@ -724,11 +726,14 @@ struct UndoState {
 fn calculate_next_simple_due(from: &str, value: u32, unit: &str) -> Option<String> {
     let dt = chrono::DateTime::parse_from_rfc3339(from)
         .map(|d| d.with_timezone(&chrono::Utc))
-        .or_else(|_| {
+        .ok()
+        .or_else(|| {
             chrono::NaiveDate::parse_from_str(from, "%Y-%m-%d")
-                .map(|d| d.and_hms_opt(0, 0, 0).unwrap().and_utc())
-        })
-        .ok()?;
+                .ok()?
+                .and_hms_opt(0, 0, 0)?
+                .and_local_timezone(chrono::Utc)
+                .single()
+        })?;
 
     let next = add_interval(dt, value, unit)?;
     Some(next.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
@@ -737,19 +742,25 @@ fn calculate_next_simple_due(from: &str, value: u32, unit: &str) -> Option<Strin
 fn calculate_next_fixed_due(anchor: &str, current_due: &str, value: u32, unit: &str) -> Option<String> {
     let anchor_dt = chrono::DateTime::parse_from_rfc3339(anchor)
         .map(|d| d.with_timezone(&chrono::Utc))
-        .or_else(|_| {
+        .ok()
+        .or_else(|| {
             chrono::NaiveDate::parse_from_str(anchor, "%Y-%m-%d")
-                .map(|d| d.and_hms_opt(0, 0, 0).unwrap().and_utc())
-        })
-        .ok()?;
+                .ok()?
+                .and_hms_opt(0, 0, 0)?
+                .and_local_timezone(chrono::Utc)
+                .single()
+        })?;
 
     let current_dt = chrono::DateTime::parse_from_rfc3339(current_due)
         .map(|d| d.with_timezone(&chrono::Utc))
-        .or_else(|_| {
+        .ok()
+        .or_else(|| {
             chrono::NaiveDate::parse_from_str(current_due, "%Y-%m-%d")
-                .map(|d| d.and_hms_opt(0, 0, 0).unwrap().and_utc())
-        })
-        .ok()?;
+                .ok()?
+                .and_hms_opt(0, 0, 0)?
+                .and_local_timezone(chrono::Utc)
+                .single()
+        })?;
 
     let mut candidate = anchor_dt;
     let mut n = 0u32;
