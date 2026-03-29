@@ -25,7 +25,7 @@ ultra-todo/
 │   │       │   ├── mod.rs
 │   │       │   ├── task.rs       # Task, CreateTaskInput, UpdateTaskInput, TaskFilter
 │   │       │   ├── group.rs      # TaskGroup, CreateGroupInput
-│   │       │   ├── recurrence.rs # RecurrenceRule, AnchorMode, ProjectedTask
+│   │       │   ├── recurrence.rs # RecurrencePattern (enum), RecurrenceRule, AnchorMode, ProjectedTask
 │   │       │   ├── template.rs   # TaskTemplate, TaskTemplateItem
 │   │       │   ├── history.rs    # TaskHistoryEntry, PostponeRecord
 │   │       │   └── settings.rs   # Settings keys and types
@@ -91,6 +91,12 @@ pub struct App {
 impl App {
     pub fn new(db_path: &Path) -> Result<Self>;
     pub fn new_in_memory() -> Result<Self>;  // for testing
+
+    /// Resolve an ID prefix to a full UUID.
+    /// Returns AppError::NotFound if no match, AppError::AmbiguousId if multiple matches.
+    pub fn resolve_task_id(&self, prefix: &str) -> Result<String>;
+    pub fn resolve_group_id(&self, prefix: &str) -> Result<String>;
+    pub fn resolve_template_id(&self, prefix: &str) -> Result<String>;
 }
 ```
 

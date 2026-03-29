@@ -171,9 +171,9 @@ utd complete "$T1" 2>&1 | grep -qi "already completed\|invalid"
 
 ---
 
-### A4: Subtasks (Tree Structure)
+### A4: Subtasks (Tree Structure) + ID Prefix Matching
 
-**Goal**: Parent-child task relationships, tree display, cascading delete.
+**Goal**: Parent-child task relationships, tree display, cascading delete. Also: ID prefix matching for all commands.
 
 #### Deliverables
 
@@ -182,10 +182,13 @@ utd complete "$T1" 2>&1 | grep -qi "already completed\|invalid"
 3. `utd list --tree` for tree-structured listing
 4. Cascading delete with confirmation
 5. Subtasks inherit group from parent (overridable)
+6. **ID prefix matching**: all commands accepting a task/group/template ID resolve prefixes (see `01-requirements.md` §4.0). New `AMBIGUOUS_ID` error code.
 
 #### Acceptance Criteria
 
 ```bash
+# --- Subtasks ---
+
 # Create parent with children
 PARENT=$(utd add "Annual Checkup" --group "Health" --due 2026-05-01 --json | jq -r '.id')
 C1=$(utd add "Eye Exam" --parent "$PARENT" --due 2026-05-01 --json | jq -r '.id')
@@ -209,21 +212,38 @@ utd list --tree --json | jq -e '.[] | select(.id == "'"$PARENT"'") | .children |
 utd delete "$PARENT" --yes
 utd show "$C1" --json 2>&1 | grep -qi "not found"
 utd show "$GC" --json 2>&1 | grep -qi "not found"
+
+# --- ID Prefix Matching ---
+
+# Create a task and get its full ID
+T_FULL=$(utd add "Prefix test" --json | jq -r '.id')
+T_PREFIX=${T_FULL:0:8}  # first 8 characters
+
+# Prefix resolves correctly
+utd show "$T_PREFIX" --json | jq -e ".id == \"$T_FULL\""
+
+# Full ID still works
+utd show "$T_FULL" --json | jq -e ".id == \"$T_FULL\""
+
+# Non-existent prefix returns NOT_FOUND
+utd show "zzzzz" --json 2>&1; [ $? -ne 0 ]
 ```
 
 ---
 
-### A5: Recurrence Engine
+### A5: Recurrence Engine (Simple Intervals)
 
-**Goal**: Recurring tasks with fixed/floating anchor modes, rolling generation, and virtual projection.
+**Goal**: Recurring tasks with fixed/floating anchor modes, rolling generation, and virtual projection. Uses an **extensible JSON pattern format** in the `recurrence_rules` table so that A5b can add new pattern types without schema migration.
 
 #### Deliverables
 
-1. `recurrence_rules` table
-2. RecurrenceEngine in core: next instance calculation for both anchor modes
-3. `--recur` and `--anchor` flags on `utd add`
-4. Auto-generation of next instance on complete/skip
-5. `utd upcoming` command for virtual projection of future instances
+1. `recurrence_rules` table with JSON `pattern` column (see `02-data-model.md`)
+2. `RecurrencePattern` enum in core with `SimpleInterval` variant (other variants defined but unimplemented — return "unsupported pattern" error)
+3. RecurrenceEngine: next instance calculation for both anchor modes (fixed/floating)
+4. `--recur` and `--anchor` flags on `utd add` (parses simple interval syntax: `"2 weeks"`, `"1 year"`, etc.)
+5. Auto-generation of next instance on complete/skip
+6. `utd upcoming` command for virtual projection of future instances
+7. Recurrence info included in `utd show` JSON output as nested `recurrence` object
 
 #### Acceptance Criteria
 
@@ -232,8 +252,9 @@ utd show "$GC" --json 2>&1 | grep -qi "not found"
 T1=$(utd add "Change sheets" --due 2026-04-01 --recur "2 weeks" --anchor floating --json | jq -r '.id')
 utd show "$T1" --json | jq -e '.recurrence != null'
 utd show "$T1" --json | jq -e '.recurrence.anchor_mode == "floating"'
-utd show "$T1" --json | jq -e '.recurrence.interval_value == 2'
-utd show "$T1" --json | jq -e '.recurrence.interval_unit == "week"'
+utd show "$T1" --json | jq -e '.recurrence.pattern.type == "simple"'
+utd show "$T1" --json | jq -e '.recurrence.pattern.value == 2'
+utd show "$T1" --json | jq -e '.recurrence.pattern.unit == "week"'
 
 # Complete → generates next instance (floating: from completion time)
 utd complete "$T1"
@@ -262,6 +283,85 @@ COUNT_AFTER=$(utd list --all --json | jq 'length')
 utd upcoming --from 2026-04-01 --to 2026-12-31 --json | jq -e 'length > 0'
 # Projected instances are marked as virtual
 utd upcoming --from 2026-04-01 --to 2026-12-31 --json | jq -e '[.[] | select(.virtual==true)] | length > 0'
+
+# Pattern stored as JSON (verify extensible format)
+utd show "$T1_NEXT" --json | jq -e '.recurrence.pattern | has("type")'
+```
+
+---
+
+### A5b: Extended Recurrence Patterns + Lunar Calendar
+
+**Goal**: Implement the remaining recurrence pattern types defined in `01-requirements.md` §3.1: weekly on specific days, monthly on day, monthly on Nth weekday, and yearly on lunar date. These build on the extensible `RecurrencePattern` enum from A5 with zero schema migration.
+
+#### Deliverables
+
+1. **Weekly on Days**: `RecurrencePattern::WeeklyOnDays` — repeat on specified weekdays
+2. **Monthly on Day**: `RecurrencePattern::MonthlyOnDay` — repeat on a specific day of month
+3. **Monthly on Nth Weekday**: `RecurrencePattern::MonthlyOnNthWeekday` — repeat on Nth occurrence of a weekday
+4. **Yearly Lunar Date**: `RecurrencePattern::YearlyLunarDate` — repeat on a Chinese lunar calendar date, with leap month handling
+5. CLI pattern parsing for all new syntaxes (see `01-requirements.md` §4.5)
+6. Virtual projection (`utd upcoming`) supports all pattern types
+7. Lunar calendar conversion via external crate (e.g. `chinese-lunisolar-calendar`)
+
+#### Acceptance Criteria
+
+```bash
+# --- Weekly on Days ---
+
+T1=$(utd add "Gym" --due 2026-04-13 --recur "weekly mon,wed,fri" --json | jq -r '.id')
+utd show "$T1" --json | jq -e '.recurrence.pattern.type == "weekly_on_days"'
+utd show "$T1" --json | jq -e '.recurrence.pattern.days == ["mon","wed","fri"]'
+utd show "$T1" --json | jq -e '.recurrence.anchor_mode == "fixed"'
+
+# Complete Monday → next instance is Wednesday
+utd complete "$T1"
+T1_NEXT=$(utd list --json | jq -r '.[] | select(.status=="pending" and .title=="Gym") | .id')
+utd show "$T1_NEXT" --json | jq -e '.due_at == "2026-04-15T00:00:00Z"'  # Wednesday
+
+# --- Monthly on Day ---
+
+T2=$(utd add "Payday" --due 2026-04-15 --recur "monthly 15" --json | jq -r '.id')
+utd show "$T2" --json | jq -e '.recurrence.pattern.type == "monthly_on_day"'
+utd complete "$T2"
+T2_NEXT=$(utd list --json | jq -r '.[] | select(.status=="pending" and .title=="Payday") | .id')
+utd show "$T2_NEXT" --json | jq -e '.due_at == "2026-05-15T00:00:00Z"'
+
+# Monthly on 31 → February clamps to last day
+T2B=$(utd add "Month end review" --due 2026-01-31 --recur "monthly 31" --json | jq -r '.id')
+utd complete "$T2B"
+T2B_NEXT=$(utd list --json | jq -r '.[] | select(.status=="pending" and .title=="Month end review") | .id')
+utd show "$T2B_NEXT" --json | jq -e '.due_at == "2026-02-28T00:00:00Z"'
+
+# --- Monthly on Nth Weekday ---
+
+T3=$(utd add "Monthly review" --due 2026-04-06 --recur "monthly first mon" --json | jq -r '.id')
+utd show "$T3" --json | jq -e '.recurrence.pattern.type == "monthly_on_nth_weekday"'
+utd complete "$T3"
+T3_NEXT=$(utd list --json | jq -r '.[] | select(.status=="pending" and .title=="Monthly review") | .id')
+utd show "$T3_NEXT" --json | jq -e '.due_at == "2026-05-04T00:00:00Z"'  # First Monday of May 2026
+
+# --- Yearly Lunar Date ---
+
+# 农历八月十五 in 2026 falls on a specific Gregorian date
+T4=$(utd add "中秋节" --due 2026-10-04 --recur "yearly lunar 8-15" --json | jq -r '.id')
+utd show "$T4" --json | jq -e '.recurrence.pattern.type == "yearly_lunar"'
+utd show "$T4" --json | jq -e '.recurrence.pattern.month == 8'
+utd show "$T4" --json | jq -e '.recurrence.pattern.day == 15'
+
+# Complete → next instance calculated via lunar calendar conversion for next year
+utd complete "$T4"
+T4_NEXT=$(utd list --json | jq -r '.[] | select(.status=="pending" and .title=="中秋节") | .id')
+[ -n "$T4_NEXT" ]  # next year's instance exists
+# Due date is the Gregorian equivalent of lunar 8-15 in 2027
+utd show "$T4_NEXT" --json | jq -e '.due_at != null'
+
+# --- Virtual Projection with mixed patterns ---
+
+utd upcoming --from 2026-04-01 --to 2026-06-30 --json | jq -e 'length > 0'
+# Weekly pattern generates many projections
+utd upcoming --from 2026-04-01 --to 2026-04-30 --json \
+  | jq -e '[.[] | select(.title=="Gym")] | length >= 10'
 ```
 
 ---
@@ -445,11 +545,12 @@ These milestones are deferred. They are listed here for planning purposes only.
 | A1 | Skeleton + Task CRUD | ★★☆☆☆ | CLI + JSON |
 | A2 | Task Groups | ★☆☆☆☆ | CLI + JSON |
 | A3 | State Machine + Operations + Undo | ★★★☆☆ | CLI + JSON |
-| A4 | Subtasks (Tree) | ★★☆☆☆ | CLI + JSON |
-| A5 | Recurrence Engine | ★★★★☆ | CLI + JSON |
+| A4 | Subtasks (Tree) + ID Prefix Matching | ★★☆☆☆ | CLI + JSON |
+| A5 | Recurrence Engine (Simple Intervals) | ★★★★☆ | CLI + JSON |
+| A5b | Extended Recurrence Patterns + Lunar Calendar | ★★★☆☆ | CLI + JSON |
 | A6 | History & Statistics | ★★☆☆☆ | CLI + JSON |
 | A7 | Templates | ★★☆☆☆ | CLI + JSON |
 | A8 | Export & Settings | ★★☆☆☆ | CLI + JSON |
 | B1-B4 | GUI (Tauri + React) | ★★★★☆ | Manual + E2E |
 
-The CLI is fully usable from Phase A1. Each subsequent phase adds a distinguishing feature. The app's unique value proposition (postpone tracking, anchor modes, skip) lands in A3 + A5.
+The CLI is fully usable from Phase A1. Each subsequent phase adds a distinguishing feature. The app's unique value proposition (postpone tracking, anchor modes, skip) lands in A3 + A5. Extended recurrence patterns and lunar calendar support (A5b) complete the recurrence engine's coverage of real-world life cycles.

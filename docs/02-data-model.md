@@ -72,19 +72,42 @@ Core entity representing a single task or task instance.
 
 ### recurrence_rules
 
-Defines the repeat pattern for a recurring task.
+Defines the repeat pattern for a recurring task. The `pattern` column stores a JSON object whose `type` field determines the pattern variant. This extensible design allows new pattern types to be added without schema migrations.
 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
 | id | TEXT | PK | UUID |
-| interval_value | INTEGER | NOT NULL | Repeat every N units |
-| interval_unit | TEXT | NOT NULL | `day` \| `week` \| `month` \| `year` |
-| anchor_mode | TEXT | NOT NULL | `fixed` \| `floating` |
+| pattern | TEXT | NOT NULL | JSON object defining the recurrence pattern (see below) |
+| anchor_mode | TEXT | NOT NULL | `fixed` \| `floating` (calendar-pattern types are always `fixed`) |
 | anchor_date | TEXT | NOT NULL | The reference start date (ISO 8601) |
 | created_at | TEXT | NOT NULL | ISO 8601 UTC |
 
-**How next instance is calculated:**
+#### Pattern JSON Schema
 
+Each pattern type has a `type` discriminator and type-specific fields:
+
+```json
+// Simple Interval (A5)
+{"type": "simple", "value": 2, "unit": "week"}
+// units: "day" | "week" | "month" | "year"
+
+// Weekly on Specific Days (A5b)
+{"type": "weekly_on_days", "days": ["mon", "wed", "fri"]}
+
+// Monthly on Day (A5b)
+{"type": "monthly_on_day", "day": 15}
+
+// Monthly on Nth Weekday (A5b)
+{"type": "monthly_on_nth_weekday", "nth": "first", "weekday": "mon"}
+// nth: "first" | "second" | "third" | "fourth" | "last"
+
+// Yearly on Lunar Date (A5b)
+{"type": "yearly_lunar", "month": 8, "day": 15, "leap_month": false}
+```
+
+#### How next instance is calculated
+
+**Simple Interval:**
 ```
 if anchor_mode == "fixed":
     next_due = anchor_date + N * interval
@@ -93,6 +116,14 @@ if anchor_mode == "fixed":
 if anchor_mode == "floating":
     next_due = last_completed_or_skipped_at + interval
 ```
+
+**Weekly on Days:** next occurrence of any specified weekday after the current instance's date.
+
+**Monthly on Day:** same day of the next month. If the day exceeds the month's length, use the last day of that month.
+
+**Monthly on Nth Weekday:** the Nth occurrence of the specified weekday in the next month.
+
+**Yearly Lunar Date:** convert the lunar date to Gregorian for the next year. If `leap_month` is false (default), use the regular month; if true, prefer the leap month variant when it exists in a given year, falling back to the regular month otherwise.
 
 ### postpone_records
 

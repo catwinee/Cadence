@@ -100,16 +100,55 @@ Aggregated on the task: total postpone count and cumulative postpone duration.
 
 ## 3. Recurrence Engine (A)
 
-### 3.1 Recurrence Rules
+### 3.1 Recurrence Patterns
 
-A task can have a recurrence rule defining its repeat pattern:
-- **Interval**: every N `days` / `weeks` / `months` / `years`
-- **Anchor date**: the reference start date for the cycle
+A task can have a recurrence rule defining its repeat pattern. The engine supports an extensible set of pattern types:
 
-Examples:
-- Change bed sheets: every 2 weeks
-- Annual eye exam: every 1 year
-- Quarterly review: every 3 months
+#### Simple Interval (A5)
+
+Repeat every N units. The most common pattern.
+- **Syntax**: `"<N> <unit>"` where unit is `days` / `weeks` / `months` / `years`
+- Examples:
+  - Change bed sheets: `"2 weeks"`
+  - Annual eye exam: `"1 year"`
+  - Quarterly review: `"3 months"`
+
+#### Weekly on Specific Days (A5b)
+
+Repeat on specified days of the week.
+- **Syntax**: `"weekly <day>,<day>,..."`
+- Days: `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun`
+- Examples:
+  - Gym days: `"weekly mon,wed,fri"`
+  - Weekend chores: `"weekly sat,sun"`
+
+#### Monthly on Day (A5b)
+
+Repeat on a specific day of each month.
+- **Syntax**: `"monthly <day>"`
+- If the day exceeds the month's length (e.g. 31 in February), the task falls on the last day of that month.
+- Examples:
+  - Payday: `"monthly 15"`
+  - Rent due: `"monthly 1"`
+
+#### Monthly on Nth Weekday (A5b)
+
+Repeat on the Nth occurrence of a weekday each month.
+- **Syntax**: `"monthly <ordinal> <day>"`
+- Ordinals: `first`, `second`, `third`, `fourth`, `last`
+- Examples:
+  - Monthly review: `"monthly first mon"`
+  - Team dinner: `"monthly last fri"`
+
+#### Yearly on Lunar Date (A5b)
+
+Repeat on a specific date in the Chinese lunar (农历) calendar. The system converts the lunar date to the corresponding Gregorian date each year.
+- **Syntax**: `"yearly lunar <month>-<day>"`
+- Leap month handling: by default, if the specified month has a leap variant in a given year, the task fires on the **regular** (non-leap) month only. Tasks whose original date falls in a leap month can be marked with `--lunar-leap` to prefer the leap month when it exists.
+- A lunar calendar conversion library is required (e.g. `chinese-lunisolar-calendar` crate).
+- Examples:
+  - Mom's birthday: `"yearly lunar 8-15"` (农历八月十五)
+  - Spring Festival: `"yearly lunar 1-1"` (农历正月初一)
 
 ### 3.2 Anchor Mode
 
@@ -121,6 +160,18 @@ Examples:
 Example with "every 2 weeks", anchor March 1:
 - Fixed: Mar 1 → Mar 15 → Mar 29 → ... (regardless of when completed)
 - Floating: complete on Mar 18 → next due Apr 1 (2 weeks from completion)
+
+**Anchor mode applicability by pattern type:**
+
+| Pattern | Fixed | Floating | Notes |
+|---------|-------|----------|-------|
+| Simple Interval | Yes | Yes | Both modes make sense |
+| Weekly on Days | Fixed only | — | Days of week are inherently calendar-anchored |
+| Monthly on Day | Fixed only | — | Calendar date is inherently fixed |
+| Monthly on Nth Weekday | Fixed only | — | Calendar position is inherently fixed |
+| Yearly Lunar Date | Fixed only | — | Lunar date is inherently calendar-anchored |
+
+Calendar-pattern types (everything except Simple Interval) are implicitly `fixed` — the `--anchor` flag is ignored for these patterns, and they default to `fixed`.
 
 ### 3.3 Instance Generation Strategy
 
@@ -137,6 +188,19 @@ Example with "every 2 weeks", anchor March 1:
 
 ## 4. CLI Interface (A)
 
+### 4.0 ID Prefix Matching (A4+)
+
+All commands that accept a task, group, or template `<id>` support **prefix matching**: the user may type the first few characters of the UUID instead of the full value. The system matches if exactly one entity has an ID starting with the given prefix. If the prefix matches zero or multiple entities, an error is returned with code `NOT_FOUND` or `AMBIGUOUS_ID` respectively.
+
+Examples:
+```
+utd show 550e8400-e29b-41d4-a716-446655440000   # full UUID — always works
+utd show 550e                                     # prefix — works if unique
+utd show 5                                        # too short / ambiguous → error
+```
+
+The `AMBIGUOUS_ID` error code is added to the standard error codes (§4.9.2).
+
 ### 4.1 Task Commands
 
 ```
@@ -149,8 +213,9 @@ utd add <title> [options]          Create a task
   --url <url>                      External URL reference
   --custom-field <key=value>       User-defined field (repeatable)
   --parent <id>                    Create as subtask of <id>
-  --recur <interval>               Recurrence interval (e.g. "2 weeks", "1 year")
-  --anchor <fixed|floating>        Anchor mode (requires --recur)
+  --recur <pattern>                Recurrence pattern (see §3.1 and §4.5 for syntax)
+  --anchor <fixed|floating>        Anchor mode (only for simple interval; see §3.2)
+  --lunar-leap                     Lunar date refers to a leap month (see §3.1)
 utd edit <id> [options]            Edit a task's fields (same options as add)
 utd show <id>                      Show full task detail including history
 utd complete <id>                  Mark task as completed
@@ -200,11 +265,17 @@ utd group delete <id>
 ### 4.5 Recurrence Commands
 
 ```
-utd add <title> --recur <interval> --anchor <fixed|floating>
-    e.g. utd add "换床单" --due 2026-04-12 --recur "2 weeks" --anchor floating
+utd add <title> --recur <pattern> --anchor <fixed|floating> [--lunar-leap]
+    Simple:       utd add "换床单" --due 2026-04-12 --recur "2 weeks" --anchor floating
+    Weekly days:  utd add "健身" --due 2026-04-14 --recur "weekly mon,wed,fri"
+    Monthly day:  utd add "发工资" --due 2026-04-15 --recur "monthly 15"
+    Monthly nth:  utd add "月度回顾" --due 2026-04-07 --recur "monthly first mon"
+    Lunar yearly: utd add "妈妈生日" --due 2026-09-27 --recur "yearly lunar 8-15"
 utd upcoming --from <date> --to <date>
     Show real + projected recurring tasks in a date range
 ```
+
+Note: `--anchor` is only meaningful for Simple Interval patterns. Calendar-pattern types (weekly/monthly/lunar) are implicitly `fixed` (see §3.2). `--lunar-leap` indicates the lunar date refers to a leap month variant.
 
 ### 4.6 Template Commands
 
@@ -272,6 +343,12 @@ All `--json` output MUST be valid JSON on every code path, including errors. Thi
   "completed_at": null,
   "postpone_count": 2,
   "total_postpone_minutes": 20160,
+  "recurrence": {
+    "id": "rule-uuid",
+    "pattern": {"type": "simple", "value": 1, "unit": "year"},
+    "anchor_mode": "fixed",
+    "anchor_date": "2026-04-15T00:00:00Z"
+  },
   "is_overdue": true,
   "created_at": "2026-03-01T08:00:00Z",
   "updated_at": "2026-03-29T10:00:00Z"
@@ -280,6 +357,7 @@ All `--json` output MUST be valid JSON on every code path, including errors. Thi
 
 Key conventions:
 - `group` is **always a nested object** (not just a name string). Tasks without explicit group assignment belong to the built-in "Ungrouped" group, which is serialized like any other group — never `null`.
+- `recurrence` is a nested object when the task has a recurrence rule, `null` otherwise. The `pattern` sub-object uses a `type` discriminator (see `02-data-model.md` for all pattern schemas).
 - `due_at`, `completed_at`, `created_at`, `updated_at`: ISO 8601 UTC strings. Date-only user input (e.g. `2026-04-15`) is normalized to `2026-04-15T00:00:00Z` on storage.
 - `custom_fields` values are JSON values (typically strings, but the schema does not restrict type)
 - Optional fields absent from the object use `null` (or are omitted via `skip_serializing_if`)
@@ -327,6 +405,7 @@ Standard error codes:
 | Code | When |
 |------|------|
 | `NOT_FOUND` | Task, group, template, or setting not found |
+| `AMBIGUOUS_ID` | ID prefix matches multiple entities |
 | `VALIDATION` | Invalid input (bad priority, missing required field, invalid date format) |
 | `ALREADY_COMPLETED` | Attempting to complete/skip/cancel a task in a terminal state |
 | `DELETE_REQUIRES_CONFIRM` | `utd delete` on a task with children, without `--yes` |
