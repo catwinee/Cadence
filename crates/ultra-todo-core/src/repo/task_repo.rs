@@ -357,6 +357,72 @@ pub fn list(conn: &Connection, filter: &TaskFilter, now: &str) -> Result<Vec<Tas
     Ok(tasks)
 }
 
+pub fn update_status(
+    conn: &Connection,
+    id: &str,
+    new_status: &str,
+    completed_at: Option<&str>,
+) -> Result<()> {
+    let now = chrono::Utc::now().to_rfc3339();
+    let changed = conn.execute(
+        "UPDATE tasks SET status = ?1, completed_at = ?2, updated_at = ?3 WHERE id = ?4",
+        params![new_status, completed_at, &now, id],
+    )?;
+    if changed == 0 {
+        return Err(AppError::NotFound(format!("Task '{id}' not found")));
+    }
+    Ok(())
+}
+
+pub fn update_due_and_postpone(
+    conn: &Connection,
+    id: &str,
+    new_due: &str,
+    postpone_count: i32,
+    total_postpone_minutes: i64,
+) -> Result<()> {
+    let now = chrono::Utc::now().to_rfc3339();
+    let changed = conn.execute(
+        "UPDATE tasks SET due_at = ?1, postpone_count = ?2, total_postpone_minutes = ?3, updated_at = ?4 WHERE id = ?5",
+        params![new_due, postpone_count, total_postpone_minutes, &now, id],
+    )?;
+    if changed == 0 {
+        return Err(AppError::NotFound(format!("Task '{id}' not found")));
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn insert_postpone_record(
+    conn: &Connection,
+    id: &str,
+    task_id: &str,
+    postponed_at: &str,
+    original_due: &str,
+    new_due: &str,
+    reason: Option<&str>,
+    duration_minutes: i64,
+) -> Result<()> {
+    conn.execute(
+        "INSERT INTO postpone_records (id, task_id, postponed_at, original_due, new_due, reason, duration_minutes)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![id, task_id, postponed_at, original_due, new_due, reason, duration_minutes],
+    )?;
+    Ok(())
+}
+
+pub fn delete_latest_postpone_record(conn: &Connection, task_id: &str) -> Result<()> {
+    conn.execute(
+        "DELETE FROM postpone_records WHERE id = (
+            SELECT id FROM postpone_records
+            WHERE task_id = ?1
+            ORDER BY postponed_at DESC LIMIT 1
+        )",
+        [task_id],
+    )?;
+    Ok(())
+}
+
 fn build_order_clause(sort_by: Option<&str>, now_param_idx: u32) -> String {
     let overdue_prefix = format!(
         "CASE WHEN t.status = 'pending' AND t.due_at IS NOT NULL AND t.due_at < ?{now_param_idx} THEN 0 ELSE 1 END"

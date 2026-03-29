@@ -8,6 +8,9 @@ pub enum AppError {
     #[error("Validation error: {0}")]
     Validation(String),
 
+    #[error("Invalid state: {0}")]
+    InvalidState(String),
+
     #[error("Database error: {0}")]
     Database(#[from] rusqlite::Error),
 
@@ -23,6 +26,7 @@ impl AppError {
         match self {
             AppError::NotFound(_) => "NOT_FOUND",
             AppError::Validation(_) => "VALIDATION",
+            AppError::InvalidState(_) => "ALREADY_COMPLETED",
             AppError::Database(_) => "DATABASE",
             AppError::Json(_) | AppError::Internal(_) => "INTERNAL",
         }

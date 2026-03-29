@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
 
 use error::{AppError, Result};
 use models::*;
@@ -193,6 +194,253 @@ impl App {
         repo::group_repo::list(&self.conn)
     }
 
+    // ── State Transitions ──────────────────────────────────────────────
+
+    pub fn complete_task(&self, id: &str) -> Result<Task> {
+        let task = self.get_task(id)?;
+        ensure_pending(&task)?;
+
+        let now = self.now_str();
+        repo::task_repo::update_status(&self.conn, id, "completed", Some(&now))?;
+
+        let history_id = uuid::Uuid::new_v4().to_string();
+        let details = serde_json::json!({ "completed_at": &now });
+        repo::history_repo::insert(
+            &self.conn,
+            &history_id,
+            id,
+            "completed",
+            Some(&details.to_string()),
+            &now,
+        )?;
+
+        self.save_undo_state(&UndoState {
+            action: "complete".into(),
+            task_id: id.into(),
+            previous_status: task.status.clone(),
+            previous_completed_at: task.completed_at.clone(),
+            previous_due_at: None,
+            previous_postpone_count: None,
+            previous_total_postpone_minutes: None,
+        })?;
+
+        self.get_task(id)
+    }
+
+    pub fn skip_task(&self, id: &str) -> Result<Task> {
+        let task = self.get_task(id)?;
+        ensure_pending(&task)?;
+
+        let now = self.now_str();
+        repo::task_repo::update_status(&self.conn, id, "skipped", Some(&now))?;
+
+        let history_id = uuid::Uuid::new_v4().to_string();
+        let details = serde_json::json!({ "skipped_at": &now });
+        repo::history_repo::insert(
+            &self.conn,
+            &history_id,
+            id,
+            "skipped",
+            Some(&details.to_string()),
+            &now,
+        )?;
+
+        self.save_undo_state(&UndoState {
+            action: "skip".into(),
+            task_id: id.into(),
+            previous_status: task.status.clone(),
+            previous_completed_at: task.completed_at.clone(),
+            previous_due_at: None,
+            previous_postpone_count: None,
+            previous_total_postpone_minutes: None,
+        })?;
+
+        self.get_task(id)
+    }
+
+    pub fn cancel_task(&self, id: &str) -> Result<Task> {
+        let task = self.get_task(id)?;
+        ensure_pending(&task)?;
+
+        let now = self.now_str();
+        repo::task_repo::update_status(&self.conn, id, "cancelled", None)?;
+
+        let history_id = uuid::Uuid::new_v4().to_string();
+        repo::history_repo::insert(&self.conn, &history_id, id, "cancelled", None, &now)?;
+
+        self.save_undo_state(&UndoState {
+            action: "cancel".into(),
+            task_id: id.into(),
+            previous_status: task.status.clone(),
+            previous_completed_at: task.completed_at.clone(),
+            previous_due_at: None,
+            previous_postpone_count: None,
+            previous_total_postpone_minutes: None,
+        })?;
+
+        self.get_task(id)
+    }
+
+    pub fn postpone_task(
+        &self,
+        id: &str,
+        new_due: &str,
+        reason: Option<&str>,
+    ) -> Result<Task> {
+        let task = self.get_task(id)?;
+        ensure_pending(&task)?;
+
+        let original_due = task.due_at.as_deref().ok_or_else(|| {
+            AppError::Validation("Cannot postpone a task without a due date".into())
+        })?;
+
+        let new_due_normalized = normalize_date(new_due)?;
+        let duration_minutes = compute_duration_minutes(original_due, &new_due_normalized);
+
+        let now = self.now_str();
+        let record_id = uuid::Uuid::new_v4().to_string();
+
+        repo::task_repo::insert_postpone_record(
+            &self.conn,
+            &record_id,
+            id,
+            &now,
+            original_due,
+            &new_due_normalized,
+            reason,
+            duration_minutes,
+        )?;
+
+        let new_count = task.postpone_count + 1;
+        let new_total = task.total_postpone_minutes + duration_minutes;
+        repo::task_repo::update_due_and_postpone(
+            &self.conn,
+            id,
+            &new_due_normalized,
+            new_count,
+            new_total,
+        )?;
+
+        let history_id = uuid::Uuid::new_v4().to_string();
+        let details = serde_json::json!({
+            "from": original_due,
+            "to": &new_due_normalized,
+            "reason": reason,
+        });
+        repo::history_repo::insert(
+            &self.conn,
+            &history_id,
+            id,
+            "postponed",
+            Some(&details.to_string()),
+            &now,
+        )?;
+
+        self.save_undo_state(&UndoState {
+            action: "postpone".into(),
+            task_id: id.into(),
+            previous_status: task.status.clone(),
+            previous_completed_at: None,
+            previous_due_at: task.due_at.clone(),
+            previous_postpone_count: Some(task.postpone_count),
+            previous_total_postpone_minutes: Some(task.total_postpone_minutes),
+        })?;
+
+        self.get_task(id)
+    }
+
+    pub fn undo(&self) -> Result<UndoResult> {
+        let undo_json = repo::settings_repo::get(&self.conn, "_undo_state")?
+            .ok_or_else(|| AppError::InvalidState("Nothing to undo".into()))?;
+
+        let state: UndoState = serde_json::from_str(&undo_json)
+            .map_err(|_| AppError::Internal("Corrupt undo state".into()))?;
+
+        match state.action.as_str() {
+            "complete" => {
+                repo::task_repo::update_status(
+                    &self.conn,
+                    &state.task_id,
+                    &state.previous_status,
+                    state.previous_completed_at.as_deref(),
+                )?;
+                repo::history_repo::delete_latest_by_task_and_action(
+                    &self.conn,
+                    &state.task_id,
+                    "completed",
+                )?;
+            }
+            "skip" => {
+                repo::task_repo::update_status(
+                    &self.conn,
+                    &state.task_id,
+                    &state.previous_status,
+                    state.previous_completed_at.as_deref(),
+                )?;
+                repo::history_repo::delete_latest_by_task_and_action(
+                    &self.conn,
+                    &state.task_id,
+                    "skipped",
+                )?;
+            }
+            "cancel" => {
+                repo::task_repo::update_status(
+                    &self.conn,
+                    &state.task_id,
+                    &state.previous_status,
+                    state.previous_completed_at.as_deref(),
+                )?;
+                repo::history_repo::delete_latest_by_task_and_action(
+                    &self.conn,
+                    &state.task_id,
+                    "cancelled",
+                )?;
+            }
+            "postpone" => {
+                let prev_due = state.previous_due_at.as_deref().unwrap_or("");
+                let prev_count = state.previous_postpone_count.unwrap_or(0);
+                let prev_total = state.previous_total_postpone_minutes.unwrap_or(0);
+
+                repo::task_repo::update_due_and_postpone(
+                    &self.conn,
+                    &state.task_id,
+                    prev_due,
+                    prev_count,
+                    prev_total,
+                )?;
+                repo::task_repo::delete_latest_postpone_record(&self.conn, &state.task_id)?;
+                repo::history_repo::delete_latest_by_task_and_action(
+                    &self.conn,
+                    &state.task_id,
+                    "postponed",
+                )?;
+            }
+            _ => {
+                return Err(AppError::Internal(format!(
+                    "Unknown undo action: {}",
+                    state.action
+                )));
+            }
+        }
+
+        repo::settings_repo::delete(&self.conn, "_undo_state")?;
+
+        let action_name = format!("undo_{}", state.action);
+        let task = self.get_task(&state.task_id)?;
+        Ok(UndoResult {
+            action: action_name,
+            task,
+        })
+    }
+
+    // ── History ──────────────────────────────────────────────────────────
+
+    pub fn get_task_history(&self, task_id: &str) -> Result<Vec<TaskHistoryEntry>> {
+        // Verify task exists
+        self.get_task(task_id)?;
+        repo::history_repo::list_by_task(&self.conn, task_id)
+    }
+
     // ── Settings ─────────────────────────────────────────────────────
 
     pub fn get_setting(&self, key: &str) -> Result<Option<String>> {
@@ -206,6 +454,46 @@ impl App {
     pub fn list_settings(&self) -> Result<HashMap<String, String>> {
         repo::settings_repo::list(&self.conn)
     }
+
+    // ── Internal helpers ─────────────────────────────────────────────
+
+    fn save_undo_state(&self, state: &UndoState) -> Result<()> {
+        let json = serde_json::to_string(state)?;
+        repo::settings_repo::set(&self.conn, "_undo_state", &json)
+    }
+}
+
+fn ensure_pending(task: &Task) -> Result<()> {
+    if task.status != "pending" {
+        return Err(AppError::InvalidState(format!(
+            "Task is already '{}'. Only pending tasks can be transitioned.",
+            task.status
+        )));
+    }
+    Ok(())
+}
+
+fn compute_duration_minutes(original_due: &str, new_due: &str) -> i64 {
+    let parse = |s: &str| -> Option<chrono::DateTime<chrono::Utc>> {
+        chrono::DateTime::parse_from_rfc3339(s)
+            .map(|dt| dt.with_timezone(&chrono::Utc))
+            .ok()
+    };
+    match (parse(original_due), parse(new_due)) {
+        (Some(orig), Some(new)) => (new - orig).num_minutes(),
+        _ => 0,
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct UndoState {
+    action: String,
+    task_id: String,
+    previous_status: String,
+    previous_completed_at: Option<String>,
+    previous_due_at: Option<String>,
+    previous_postpone_count: Option<i32>,
+    previous_total_postpone_minutes: Option<i64>,
 }
 
 fn validate_priority(p: &str) -> Result<()> {

@@ -1,7 +1,7 @@
 use colored::Colorize;
 use comfy_table::{Cell, Color, Table};
 use serde::Serialize;
-use ultra_todo_core::models::{Task, TaskGroup};
+use ultra_todo_core::models::{Task, TaskGroup, TaskHistoryEntry, UndoResult};
 
 pub fn print_json<T: Serialize>(value: &T) -> Result<(), Box<dyn std::error::Error>> {
     println!("{}", serde_json::to_string_pretty(value)?);
@@ -148,6 +148,47 @@ pub fn print_group_table(groups: &[TaskGroup]) {
             Cell::new(id_short),
             Cell::new(&group.name),
             Cell::new(&group.color),
+        ]);
+    }
+
+    println!("{table}");
+}
+
+pub fn print_undo_result(result: &UndoResult) {
+    println!(
+        "Undone: {} → task '{}' is now '{}'",
+        result.action, result.task.title, result.task.status
+    );
+}
+
+pub fn print_history_table(entries: &[TaskHistoryEntry]) {
+    if entries.is_empty() {
+        println!("No history entries found.");
+        return;
+    }
+
+    let mut table = Table::new();
+    table.set_header(vec!["Time", "Action", "Details"]);
+
+    for entry in entries {
+        let details_display = entry
+            .details
+            .as_ref()
+            .map(|d| d.to_string())
+            .unwrap_or_else(|| "—".into());
+
+        let action_color = match entry.action.as_str() {
+            "completed" => Color::Green,
+            "skipped" => Color::Yellow,
+            "cancelled" => Color::Red,
+            "postponed" => Color::Cyan,
+            _ => Color::White,
+        };
+
+        table.add_row(vec![
+            Cell::new(&entry.created_at),
+            Cell::new(&entry.action).fg(action_color),
+            Cell::new(&details_display),
         ]);
     }
 

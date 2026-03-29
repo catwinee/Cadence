@@ -10,6 +10,7 @@ mod settings;
 mod date_normalization;
 mod error_codes;
 mod json_serialization;
+mod state_machine;
 
 fn app() -> App {
     App::new_in_memory().expect("Failed to create in-memory app")

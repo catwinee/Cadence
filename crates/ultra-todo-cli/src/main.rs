@@ -6,7 +6,7 @@ use std::process;
 
 use clap::{Parser, Subcommand};
 
-use commands::{config, group, list, task};
+use commands::{config, group, history, list, state, task};
 
 #[derive(Parser)]
 #[command(name = "utd", about = "Ultra Todo — Personal Life Tracker")]
@@ -35,6 +35,18 @@ enum Commands {
     Delete(task::DeleteArgs),
     /// List tasks
     List(list::ListArgs),
+    /// Mark a task as completed
+    Complete(state::CompleteArgs),
+    /// Skip a task (recurring tasks)
+    Skip(state::SkipArgs),
+    /// Cancel a task (soft-delete, preserves history)
+    Cancel(state::CancelArgs),
+    /// Postpone a task to a new due date
+    Postpone(state::PostponeArgs),
+    /// Undo the last operation
+    Undo,
+    /// Show task history
+    History(history::HistoryArgs),
     /// Manage task groups
     Group {
         #[command(subcommand)]
@@ -66,6 +78,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Commands::Edit(args) => task::cmd_edit(&app, args, json)?,
         Commands::Delete(args) => task::cmd_delete(&app, args, json)?,
         Commands::List(args) => list::cmd_list(&app, args, json)?,
+        Commands::Complete(args) => state::cmd_complete(&app, args, json)?,
+        Commands::Skip(args) => state::cmd_skip(&app, args, json)?,
+        Commands::Cancel(args) => state::cmd_cancel(&app, args, json)?,
+        Commands::Postpone(args) => state::cmd_postpone(&app, args, json)?,
+        Commands::Undo => state::cmd_undo(&app, json)?,
+        Commands::History(args) => history::cmd_history(&app, args, json)?,
         Commands::Group { command } => group::cmd_group(&app, command, json)?,
         Commands::Config { command } => config::cmd_config(&app, command, json)?,
     }

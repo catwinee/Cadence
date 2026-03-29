@@ -7,10 +7,16 @@ struct Migration {
     sql: &'static str,
 }
 
-const MIGRATIONS: &[Migration] = &[Migration {
-    name: "001_initial_schema",
-    sql: include_str!("../../../migrations/001_initial_schema.sql"),
-}];
+const MIGRATIONS: &[Migration] = &[
+    Migration {
+        name: "001_initial_schema",
+        sql: include_str!("../../../migrations/001_initial_schema.sql"),
+    },
+    Migration {
+        name: "002_add_history_and_postpone",
+        sql: include_str!("../../../migrations/002_add_history_and_postpone.sql"),
+    },
+];
 
 pub fn run_pending(conn: &Connection) -> Result<()> {
     conn.execute_batch(
