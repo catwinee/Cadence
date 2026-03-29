@@ -1,0 +1,16 @@
+[package]
+name = "ultra-todo-tui"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "utd-tui"
+path = "src/main.rs"
+
+[dependencies]
+ultra-todo-core = { path = "../ultra-todo-core" }
+ratatui = "0.29"
+crossterm = "0.28"
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "5"
+unicode-width = "0.2"
