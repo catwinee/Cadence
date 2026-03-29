@@ -100,9 +100,11 @@ pub fn cmd_group(
         }
         GroupCommand::Delete(args) => {
             if !args.yes {
-                eprintln!("Warning: Tasks in this group will be moved to Ungrouped.");
-                eprintln!("Use --yes to confirm.");
-                std::process::exit(1);
+                return Err(ultra_todo_core::error::AppError::Validation(
+                    "This will move tasks to Ungrouped and delete the group. Use --yes to confirm."
+                        .into(),
+                )
+                .into());
             }
             app.delete_group(&args.id)?;
             if json {

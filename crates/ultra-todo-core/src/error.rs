@@ -11,6 +11,9 @@ pub enum AppError {
     #[error("Invalid state: {0}")]
     InvalidState(String),
 
+    #[error("Nothing to undo")]
+    NothingToUndo,
+
     #[error("Database error: {0}")]
     Database(#[from] rusqlite::Error),
 
@@ -27,6 +30,7 @@ impl AppError {
             AppError::NotFound(_) => "NOT_FOUND",
             AppError::Validation(_) => "VALIDATION",
             AppError::InvalidState(_) => "ALREADY_COMPLETED",
+            AppError::NothingToUndo => "NOTHING_TO_UNDO",
             AppError::Database(_) => "DATABASE",
             AppError::Json(_) | AppError::Internal(_) => "INTERNAL",
         }

@@ -270,7 +270,8 @@ mod undo {
     fn nothing_to_undo() {
         let app = app();
         let err = app.undo().unwrap_err();
-        assert!(matches!(err, AppError::InvalidState(_)));
+        assert!(matches!(err, AppError::NothingToUndo));
+        assert_eq!(err.error_code(), "NOTHING_TO_UNDO");
     }
 
     #[test]
@@ -280,7 +281,7 @@ mod undo {
         app.complete_task(&t.id).unwrap();
         app.undo().unwrap();
         let err = app.undo().unwrap_err();
-        assert!(matches!(err, AppError::InvalidState(_)));
+        assert!(matches!(err, AppError::NothingToUndo));
     }
 
     #[test]

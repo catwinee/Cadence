@@ -351,7 +351,7 @@ impl App {
 
     pub fn undo(&self) -> Result<UndoResult> {
         let undo_json = repo::settings_repo::get(&self.conn, "_undo_state")?
-            .ok_or_else(|| AppError::InvalidState("Nothing to undo".into()))?;
+            .ok_or(AppError::NothingToUndo)?;
 
         let state: UndoState = serde_json::from_str(&undo_json)
             .map_err(|_| AppError::Internal("Corrupt undo state".into()))?;
@@ -452,7 +452,9 @@ impl App {
     }
 
     pub fn list_settings(&self) -> Result<HashMap<String, String>> {
-        repo::settings_repo::list(&self.conn)
+        let mut settings = repo::settings_repo::list(&self.conn)?;
+        settings.retain(|k, _| !k.starts_with('_'));
+        Ok(settings)
     }
 
     // ── Internal helpers ─────────────────────────────────────────────
