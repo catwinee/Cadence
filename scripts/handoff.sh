@@ -66,7 +66,7 @@ Last updated: (never)
 (none)
 EOF
 )
-    _commit_file "HANDOFF-${role}.md" "$content" "seed HANDOFF-${role}.md"
+    _commit_file "HANDOFF-${role}.md" "$content" "seed HANDOFF-${role}.md" "$role"
   done
 
   info "Branch '$HANDOFF_BRANCH' initialised with seed files."
@@ -122,7 +122,7 @@ cmd_write() {
 
   local content
   content=$(cat "$source_path")
-  _commit_file "$file" "$content" "handoff(${role}): ${message}"
+  _commit_file "$file" "$content" "handoff(${role}): ${message}" "$role"
 
   info "Committed '$file' to '$HANDOFF_BRANCH': ${message}"
   info "Working copy retained at '$source_path' for human review."
@@ -148,28 +148,33 @@ _commit_file() {
   local filepath="$1"
   local content="$2"
   local message="$3"
+  local role="${4:-}"
 
-  # Write content into a blob
   local blob
   blob=$(printf '%s' "$content" | git hash-object -w --stdin)
 
-  # Get the current tree of _handoff (or empty tree if first commit after init)
   local parent_commit current_tree
   parent_commit=$(git rev-parse "$HANDOFF_BRANCH")
   current_tree=$(git rev-parse "${HANDOFF_BRANCH}^{tree}" 2>/dev/null || git mktree </dev/null)
 
-  # Build a new tree by replacing/adding the file in the existing tree
   local new_tree
   new_tree=$(git ls-tree "$current_tree" \
     | grep -v "	${filepath}$" || true; \
     printf "100644 blob %s\t%s\n" "$blob" "$filepath") 
   new_tree=$(echo "$new_tree" | git mktree)
 
-  # Create commit
   local new_commit
-  new_commit=$(git commit-tree "$new_tree" -p "$parent_commit" -m "$message")
+  if [[ -n "$role" ]]; then
+    local author_name
+    author_name="$(echo "$role" | awk '{print toupper(substr($0,1,1)) substr($0,2)}') Agent"
+    local author_email="${role}@ultra-todo.local"
+    new_commit=$(GIT_AUTHOR_NAME="$author_name" GIT_AUTHOR_EMAIL="$author_email" \
+      GIT_COMMITTER_NAME="$author_name" GIT_COMMITTER_EMAIL="$author_email" \
+      git commit-tree "$new_tree" -p "$parent_commit" -m "$message")
+  else
+    new_commit=$(git commit-tree "$new_tree" -p "$parent_commit" -m "$message")
+  fi
 
-  # Update branch ref
   git update-ref "refs/heads/$HANDOFF_BRANCH" "$new_commit"
 }
 

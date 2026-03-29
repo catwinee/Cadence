@@ -279,7 +279,7 @@ All `--json` output MUST be valid JSON on every code path, including errors. Thi
 ```
 
 Key conventions:
-- `group` is a **nested object** (not just a name string), or `null` / absent if ungrouped
+- `group` is **always a nested object** (not just a name string). Tasks without explicit group assignment belong to the built-in "Ungrouped" group, which is serialized like any other group — never `null`.
 - `due_at`, `completed_at`, `created_at`, `updated_at`: ISO 8601 UTC strings. Date-only user input (e.g. `2026-04-15`) is normalized to `2026-04-15T00:00:00Z` on storage.
 - `custom_fields` values are JSON values (typically strings, but the schema does not restrict type)
 - Optional fields absent from the object use `null` (or are omitted via `skip_serializing_if`)
